@@ -328,15 +328,26 @@ export async function checkComponentPreChange({ partOrQuery, projectKey = null, 
     };
   }
 
-  const q = String(partOrQuery || '').trim().toLowerCase();
-  const matchedNodes = bom.nodes.filter(
-    (n) =>
-      n.id.toLowerCase().includes(q) ||
-      n.partNumber.toLowerCase().includes(q) ||
-      n.name.toLowerCase().includes(q) ||
-      (n.subsystem || '').toLowerCase().includes(q) ||
-      (n.batchCode || '').toLowerCase().includes(q)
+  const rawQ = String(partOrQuery || '').trim().toLowerCase();
+  const tokens = Array.from(
+    new Set(
+      rawQ
+        .split(/[\s/,;|]+/)
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 2)
+    )
   );
+  const matchesNode = (n, q) =>
+    n.id.toLowerCase().includes(q) ||
+    n.partNumber.toLowerCase().includes(q) ||
+    n.name.toLowerCase().includes(q) ||
+    (n.subsystem || '').toLowerCase().includes(q) ||
+    (n.batchCode || '').toLowerCase().includes(q);
+
+  let matchedNodes = bom.nodes.filter((n) => matchesNode(n, rawQ));
+  if (matchedNodes.length === 0 && tokens.length > 0) {
+    matchedNodes = bom.nodes.filter((n) => tokens.some((tok) => matchesNode(n, tok)));
+  }
 
   if (matchedNodes.length === 0) {
     return {

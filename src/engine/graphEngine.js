@@ -282,11 +282,15 @@ export function auditSpecInvalidation(bom, impactedNodeIds = [], liveConfluenceP
       reason = `Linked hardware (${matchedNodeIds.join(', ')}) has an active ECO/NCR or containment hold.`;
     }
 
+    const liveBase = livePage?._links?.base ? String(livePage._links.base).replace(/\/$/, '') : '';
+    const liveWebUi = livePage?._links?.webui ? String(livePage._links.webui) : '';
+    const resolvedFullUrl = liveBase && liveWebUi ? `${liveBase}${liveWebUi}` : spec.pageUrl;
+
     results.push({
       id: spec.id,
       pageId: spec.pageId,
       pageTitle: liveTitle,
-      pageUrl: spec.pageUrl,
+      pageUrl: resolvedFullUrl,
       specType: spec.specType,
       status,
       reason,
