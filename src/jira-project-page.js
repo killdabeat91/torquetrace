@@ -9,9 +9,13 @@ import {
 import {
   addBomNode,
   bindIssueToBomNodes,
+  bumpBomNodeRevision,
+  importBomFromText,
   listTrackedProjects,
   seedDemoMotorsportProgram,
+  updateBomNodeStatus,
 } from './services/seederService.js';
+import { exportBomCsv } from './engine/graphEngine.js';
 import { listJiraProjects } from './services/atlassianClient.js';
 
 const resolver = new Resolver();
@@ -142,6 +146,84 @@ resolver.define('generate8dDossier', async (req) => {
   });
   const overview = await getProjectOverview({ projectKey, cloudId });
   return { ...result, overview: { ...overview, projects } };
+});
+
+resolver.define('bumpNodeRevision', async (req) => {
+  const { projectKey, projects } = await resolveTargetProject(req);
+  const cloudId = req.context?.cloudId || null;
+  const { nodeId, createEcoTicket, reason } = req.payload || {};
+
+  const bumped = await bumpBomNodeRevision({
+    projectKey,
+    nodeId,
+    createEcoTicket: Boolean(createEcoTicket),
+    reason: reason || '',
+  });
+  const overview = await getProjectOverview({ projectKey, cloudId });
+  return {
+    ok: true,
+    bumpResult: {
+      nodeId: bumped.nodeId,
+      fromRevision: bumped.fromRevision,
+      toRevision: bumped.toRevision,
+      createdIssueKey: bumped.createdIssueKey,
+    },
+    overview: { ...overview, projects },
+  };
+});
+
+resolver.define('updateNodeStatus', async (req) => {
+  const { projectKey, projects } = await resolveTargetProject(req);
+  const cloudId = req.context?.cloudId || null;
+  const { nodeId, status } = req.payload || {};
+
+  await updateBomNodeStatus({ projectKey, nodeId, status });
+  const overview = await getProjectOverview({ projectKey, cloudId });
+  return { ...overview, projects };
+});
+
+resolver.define('importBomData', async (req) => {
+  const { projectKey, projects } = await resolveTargetProject(req);
+  const cloudId = req.context?.cloudId || null;
+  const { format, rawText, mode, programName } = req.payload || {};
+
+  const imported = await importBomFromText({
+    projectKey,
+    format: format || 'csv',
+    rawText: rawText || '',
+    mode: mode || 'merge',
+    programName: programName || null,
+  });
+  const overview = await getProjectOverview({ projectKey, cloudId });
+  return {
+    ok: true,
+    importResult: {
+      importedNodes: imported.importedNodes,
+      importedEdges: imported.importedEdges,
+      totalNodes: imported.totalNodes,
+      mode: imported.mode,
+    },
+    overview: { ...overview, projects },
+  };
+});
+
+resolver.define('exportBomCsv', async (req) => {
+  const { projectKey } = await resolveTargetProject(req);
+  const overview = await getProjectOverview({ projectKey });
+  if (!overview?.bom) return { ok: false, csv: '', json: '{}' };
+  return {
+    ok: true,
+    csv: exportBomCsv(overview.bom),
+    json: JSON.stringify(
+      {
+        programName: overview.bom.programName,
+        nodes: overview.bom.nodes,
+        edges: overview.bom.edges,
+      },
+      null,
+      2
+    ),
+  };
 });
 
 export const handler = resolver.getDefinitions();

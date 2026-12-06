@@ -7,6 +7,10 @@ import {
   computeBlastRadius,
   computeContainmentScore,
   detectEcoCollisions,
+  exportBomCsv,
+  incrementRevision,
+  parseBomCsv,
+  validateBomDag,
 } from '../src/engine/graphEngine.js';
 
 function createSeededFixture() {
@@ -122,4 +126,38 @@ test('computeContainmentScore blocks release when critical collisions and invali
   assert.ok(html.includes('D1 — Cross-Functional Sign-Off Team'));
   assert.ok(html.includes('LOT-07'));
   assert.ok(html.includes('TEST-16750'));
+});
+
+test('incrementRevision handles alphabetical, semver, and build-numbered hardware revisions', () => {
+  assert.equal(incrementRevision('Rev-B'), 'Rev-C');
+  assert.equal(incrementRevision('Rev-Z'), 'Rev-AA');
+  assert.equal(incrementRevision('v4.2.1'), 'v4.2.2');
+  assert.equal(incrementRevision('Build-26.07'), 'Build-26.08');
+});
+
+test('validateBomDag accepts acyclic BOM graphs and rejects circular hardware loops', () => {
+  const bom = createMotorsportBomBlueprint('EV');
+  assert.equal(validateBomDag(bom.nodes, bom.edges).valid, true);
+
+  const cyclicEdges = [...bom.edges, { from: 'LOT-07', to: 'PN-3109', relation: 'invalid_loop' }];
+  const res = validateBomDag(bom.nodes, cyclicEdges);
+  assert.equal(res.valid, false);
+  assert.ok(res.message.includes('Circular physical BOM dependency'));
+});
+
+test('parseBomCsv and exportBomCsv round-trip PLM hardware tables cleanly', () => {
+  const csv = [
+    'partNumber,name,revision,category,criticality,parentPartNumber,supplier,batchCode',
+    'PN-701,Turbine Pressure Valve,Rev-A,component,critical,SUB-90,AeroValves Inc,BATCH-701',
+    'SUB-90,ECS Bleed Manifold,Rev-B,subassembly,critical,SYS-01,Internal,ASSY-90',
+    'SYS-01,Cabin Pressurization Unit,Rev-A,system,critical,,Internal,SYS-01',
+  ].join('\n');
+
+  const parsed = parseBomCsv(csv);
+  assert.equal(parsed.nodes.length, 3);
+  assert.equal(parsed.edges.length, 2);
+  assert.equal(validateBomDag(parsed.nodes, parsed.edges).valid, true);
+
+  const exported = exportBomCsv(parsed);
+  assert.ok(exported.includes('PN-701,Turbine Pressure Valve,Rev-A,component,critical,SUB-90'));
 });

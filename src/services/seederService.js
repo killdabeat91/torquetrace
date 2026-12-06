@@ -22,6 +22,11 @@ import {
   listConfluenceSpaces,
   pickSafeIssueType,
 } from './atlassianClient.js';
+import {
+  incrementRevision,
+  parseBomCsv,
+  validateBomDag,
+} from '../engine/graphEngine.js';
 
 export async function getProjectBom(projectKey) {
   const key = normalizeProjectKey(projectKey);
@@ -426,4 +431,194 @@ export async function addBomNode({ projectKey, partNumber, name, revision = 'Rev
 
   await saveProjectBom(key, bom);
   return { ok: true, node, bom };
+}
+
+/**
+ * Bumps a BOM node's revision live (e.g., Rev-B -> Rev-C), logs an immutable audit entry,
+ * marks it under_eco, and optionally opens a live Jira ECO ticket bound to that part.
+ * Immediately causes any linked Confluence specs certified on the old revision to flip to INVALIDATED!
+ */
+export async function bumpBomNodeRevision({
+  projectKey,
+  nodeId,
+  createEcoTicket = false,
+  reason = '',
+}) {
+  const key = normalizeProjectKey(projectKey);
+  const bom = await getProjectBom(key);
+  if (!bom) throw new Error(`No BOM found for project ${key}`);
+
+  const node = (bom.nodes || []).find((n) => n.id === nodeId);
+  if (!node) throw new Error(`BOM node ${nodeId} not found`);
+
+  const oldRevision = node.revision;
+  const newRevision = incrementRevision(oldRevision);
+  const now = new Date().toISOString();
+  const currentUser = await getCurrentUser();
+
+  node.previousRevision = oldRevision;
+  node.revision = newRevision;
+  node.status = 'under_eco';
+  node.updatedAt = now;
+
+  let createdIssueKey = null;
+  if (createEcoTicket) {
+    const taskType = await pickSafeIssueType(key, ['Task', 'Story', 'Improvement']);
+    const summary = `[${bom.programName}] ECO: Bump ${node.partNumber} (${node.name}) ${oldRevision} -> ${newRevision}`;
+    const created = await createJiraIssue({
+      projectKey: key,
+      summary,
+      issueTypeId: taskType.id,
+      issueTypeName: taskType.name,
+      labels: ['torquetrace', 'eco', node.partNumber],
+      descriptionLines: [
+        `Engineering Change Order automatically created by TorqueTrace on revision bump.`,
+        `Component: ${node.partNumber} — ${node.name}`,
+        `Revision Change: ${oldRevision} -> ${newRevision}`,
+        reason ? `Engineering Rationale: ${reason}` : 'Rationale: Hardware/firmware design revision update requiring downstream qualification check.',
+      ],
+    });
+    createdIssueKey = created.key;
+    bom.issueBindings = [
+      {
+        issueKey: created.key,
+        issueType: 'ECO',
+        summary,
+        status: 'To Do',
+        nodeIds: [node.id],
+        proposedChange: reason || `Revision bump ${oldRevision} -> ${newRevision}`,
+        severity: node.criticality === 'critical' ? 'critical' : 'high',
+        createdAt: now,
+        updatedAt: now,
+      },
+      ...(bom.issueBindings || []),
+    ];
+  }
+
+  bom.revisionHistory = [
+    {
+      id: `REV-${Date.now()}`,
+      nodeId: node.id,
+      partNumber: node.partNumber,
+      fromRevision: oldRevision,
+      toRevision: newRevision,
+      actor: currentUser?.displayName || 'Engineer',
+      jiraIssueKey: createdIssueKey,
+      reason: reason || 'Live revision bump',
+      timestamp: now,
+    },
+    ...(bom.revisionHistory || []),
+  ].slice(0, 30);
+
+  await saveProjectBom(key, bom);
+  return {
+    ok: true,
+    nodeId: node.id,
+    fromRevision: oldRevision,
+    toRevision: newRevision,
+    createdIssueKey,
+    bom,
+  };
+}
+
+/**
+ * Updates a BOM node's operational containment status live (e.g., clearing a fault to nominal).
+ */
+export async function updateBomNodeStatus({ projectKey, nodeId, status }) {
+  const validStatuses = new Set(['nominal', 'under_eco', 'fault_active', 'containment_hold']);
+  if (!validStatuses.has(status)) {
+    throw new Error(`Invalid status: ${status}`);
+  }
+  const key = normalizeProjectKey(projectKey);
+  const bom = await getProjectBom(key);
+  if (!bom) throw new Error(`No BOM found for project ${key}`);
+
+  const node = (bom.nodes || []).find((n) => n.id === nodeId);
+  if (!node) throw new Error(`BOM node ${nodeId} not found`);
+
+  node.status = status;
+  node.updatedAt = new Date().toISOString();
+
+  await saveProjectBom(key, bom);
+  return { ok: true, node, bom };
+}
+
+/**
+ * Imports a PLM BOM from CSV or JSON text, validates acyclic DAG integrity via DFS,
+ * and either merges into the current BOM or replaces the topology cleanly.
+ */
+export async function importBomFromText({
+  projectKey,
+  format = 'csv',
+  rawText = '',
+  mode = 'merge',
+  programName = null,
+}) {
+  const key = normalizeProjectKey(projectKey);
+  let bom = (await getProjectBom(key)) || createMotorsportBomBlueprint(key);
+
+  let parsedNodes = [];
+  let parsedEdges = [];
+
+  if (format === 'json') {
+    const obj = JSON.parse(rawText);
+    parsedNodes = Array.isArray(obj.nodes) ? obj.nodes : Array.isArray(obj) ? obj : [];
+    parsedEdges = Array.isArray(obj.edges) ? obj.edges : [];
+    if (obj.programName && mode === 'replace') {
+      bom.programName = String(obj.programName);
+    }
+  } else {
+    const res = parseBomCsv(rawText);
+    parsedNodes = res.nodes;
+    parsedEdges = res.edges;
+  }
+
+  if (parsedNodes.length === 0) {
+    throw new Error('Import contains zero valid BOM nodes.');
+  }
+
+  let nextNodes;
+  let nextEdges;
+
+  if (mode === 'replace') {
+    nextNodes = parsedNodes;
+    nextEdges = parsedEdges;
+    if (programName) bom.programName = programName;
+  } else {
+    const nodeMap = new Map((bom.nodes || []).map((n) => [n.id, n]));
+    for (const n of parsedNodes) {
+      const existing = nodeMap.get(n.id);
+      nodeMap.set(n.id, existing ? { ...existing, ...n } : n);
+    }
+    nextNodes = Array.from(nodeMap.values());
+
+    const edgeSet = new Set((bom.edges || []).map((e) => `${e.from}->${e.to}`));
+    nextEdges = [...(bom.edges || [])];
+    for (const e of parsedEdges) {
+      const k = `${e.from}->${e.to}`;
+      if (!edgeSet.has(k) && nodeMap.has(e.from) && nodeMap.has(e.to)) {
+        edgeSet.add(k);
+        nextEdges.push(e);
+      }
+    }
+  }
+
+  const dagCheck = validateBomDag(nextNodes, nextEdges);
+  if (!dagCheck.valid) {
+    throw new Error(dagCheck.message);
+  }
+
+  bom.nodes = nextNodes;
+  bom.edges = nextEdges;
+  await saveProjectBom(key, bom);
+
+  return {
+    ok: true,
+    importedNodes: parsedNodes.length,
+    importedEdges: parsedEdges.length,
+    totalNodes: nextNodes.length,
+    totalEdges: nextEdges.length,
+    mode,
+    bom,
+  };
 }

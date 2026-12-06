@@ -482,3 +482,219 @@ export function build8dContainmentHtml({ issueKey, issueSummary, programName, an
 </ul>
 `.trim();
 }
+
+/**
+ * Deterministically increments an automotive/engineering revision string:
+ *  - "Rev-B"       -> "Rev-C"
+ *  - "Rev-Z"       -> "Rev-AA"
+ *  - "v4.2.1"      -> "v4.2.2"
+ *  - "Build-26.07" -> "Build-26.08"
+ */
+export function incrementRevision(rev) {
+  const s = String(rev || 'Rev-A').trim();
+  const revLetter = s.match(/^(Rev[-_\s]?)([A-Z]+)$/i);
+  if (revLetter) {
+    const prefix = revLetter[1];
+    const letters = revLetter[2].toUpperCase();
+    // Base-26 increment (A..Z, Z -> AA)
+    const chars = letters.split('');
+    let carry = 1;
+    for (let i = chars.length - 1; i >= 0 && carry; i--) {
+      const code = chars[i].charCodeAt(0) - 65 + carry;
+      if (code >= 26) {
+        chars[i] = 'A';
+        carry = 1;
+      } else {
+        chars[i] = String.fromCharCode(65 + code);
+        carry = 0;
+      }
+    }
+    if (carry) chars.unshift('A');
+    return `${prefix}${chars.join('')}`;
+  }
+
+  const trailingNum = s.match(/^(.*?)(\d+)$/);
+  if (trailingNum) {
+    const prefix = trailingNum[1];
+    const numStr = trailingNum[2];
+    const nextNum = String(Number(numStr) + 1).padStart(numStr.length, '0');
+    return `${prefix}${nextNum}`;
+  }
+
+  return `${s}.1`;
+}
+
+/**
+ * 3-color DFS Directed Acyclic Graph (DAG) validator.
+ * Prevents physical BOM cycles (e.g., Part A inside Assembly B inside Part A) during CSV/JSON imports.
+ */
+export function validateBomDag(nodes = [], edges = []) {
+  const nodeIds = new Set(nodes.map((n) => n.id));
+  const adj = new Map();
+  for (const id of nodeIds) adj.set(id, []);
+  for (const e of edges) {
+    if (!nodeIds.has(e.from) || !nodeIds.has(e.to)) continue;
+    if (e.from === e.to) {
+      return { valid: false, cyclePath: [e.from, e.to], message: `Self-loop detected on ${e.from}` };
+    }
+    adj.get(e.from).push(e.to);
+  }
+
+  const state = new Map(); // 0=unvisited, 1=visiting, 2=visited
+  const stack = [];
+
+  function dfs(u) {
+    state.set(u, 1);
+    stack.push(u);
+    for (const v of adj.get(u) || []) {
+      const st = state.get(v) || 0;
+      if (st === 1) {
+        const idx = stack.indexOf(v);
+        return [...stack.slice(idx), v];
+      }
+      if (st === 0) {
+        const cycle = dfs(v);
+        if (cycle) return cycle;
+      }
+    }
+    stack.pop();
+    state.set(u, 2);
+    return null;
+  }
+
+  for (const id of nodeIds) {
+    if ((state.get(id) || 0) === 0) {
+      const cycle = dfs(id);
+      if (cycle) {
+        return {
+          valid: false,
+          cyclePath: cycle,
+          message: `Circular physical BOM dependency detected: ${cycle.join(' -> ')}`,
+        };
+      }
+    }
+  }
+  return { valid: true, cyclePath: null, message: 'Valid acyclic BOM DAG.' };
+}
+
+/**
+ * Parses a PLM-exported CSV BOM table into nodes + parent edges.
+ * Expected columns: partNumber,name,revision,category,criticality,parentPartNumber,supplier,batchCode
+ */
+export function parseBomCsv(csvText) {
+  const lines = String(csvText || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#'));
+
+  if (lines.length === 0) {
+    throw new Error('CSV input is empty.');
+  }
+
+  const splitCsvRow = (line) => {
+    const out = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === ',' && !inQuotes) {
+        out.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    out.push(cur.trim());
+    return out;
+  };
+
+  const firstCols = splitCsvRow(lines[0]).map((c) => c.toLowerCase());
+  const hasHeader = firstCols[0].includes('part') || firstCols[0] === 'id';
+  const dataLines = hasHeader ? lines.slice(1) : lines;
+
+  const validCategories = new Set(['component', 'firmware', 'subassembly', 'system', 'lot']);
+  const validCriticality = new Set(['critical', 'high', 'medium', 'low']);
+
+  const now = new Date().toISOString();
+  const nodes = [];
+  const edges = [];
+
+  for (const row of dataLines) {
+    const cols = splitCsvRow(row);
+    const rawId = (cols[0] || '').toUpperCase().replace(/\s+/g, '-');
+    const name = cols[1] || '';
+    if (!rawId || !name) continue;
+
+    const revision = cols[2] || 'Rev-A';
+    const rawCat = (cols[3] || 'component').toLowerCase();
+    const category = validCategories.has(rawCat) ? rawCat : 'component';
+    const rawCrit = (cols[4] || 'high').toLowerCase();
+    const criticality = validCriticality.has(rawCrit) ? rawCrit : 'high';
+    const parentId = (cols[5] || '').toUpperCase().replace(/\s+/g, '-');
+    const supplier = cols[6] || 'External PLM Import';
+    const batchCode = cols[7] || `LOT-${rawId}`;
+
+    nodes.push({
+      id: rawId,
+      partNumber: rawId,
+      name,
+      revision,
+      previousRevision: revision,
+      category,
+      status: 'nominal',
+      criticality,
+      supplier,
+      batchCode,
+      subsystem: 'PLM Imported',
+      subsystemOwnerHint: 'Subsystem Lead',
+      updatedAt: now,
+    });
+
+    if (parentId) {
+      edges.push({ from: rawId, to: parentId, relation: 'installed_in' });
+    }
+  }
+
+  if (nodes.length === 0) {
+    throw new Error('No valid BOM rows found. Use: partNumber,name,revision,category,criticality,parentPartNumber,supplier,batchCode');
+  }
+
+  return { nodes, edges };
+}
+
+/**
+ * Exports a BOM graph to PLM-friendly CSV format.
+ */
+export function exportBomCsv(bom) {
+  const parentMap = new Map();
+  for (const e of bom?.edges || []) {
+    if (!parentMap.has(e.from)) parentMap.set(e.from, e.to);
+  }
+  const esc = (v) => {
+    const s = String(v ?? '');
+    return s.includes(',') || s.includes('"') ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const header = 'partNumber,name,revision,category,criticality,parentPartNumber,supplier,batchCode';
+  const rows = (bom?.nodes || []).map((n) =>
+    [
+      n.partNumber,
+      n.name,
+      n.revision,
+      n.category,
+      n.criticality,
+      parentMap.get(n.id) || '',
+      n.supplier || '',
+      n.batchCode || '',
+    ]
+      .map(esc)
+      .join(',')
+  );
+  return [header, ...rows].join('\n');
+}

@@ -54,6 +54,19 @@ export default function App() {
   const [reportNotice, setReportNotice] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
 
+  // Live Revision Bump, Status Mutation & PLM CSV/JSON Import-Export
+  const [createEcoOnBump, setCreateEcoOnBump] = useState(false);
+  const [bumpingNode, setBumpingNode] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [actionNotice, setActionNotice] = useState(null);
+
+  const [showImportDrawer, setShowImportDrawer] = useState(false);
+  const [importFormat, setImportFormat] = useState('csv');
+  const [importMode, setImportMode] = useState('merge');
+  const [importText, setImportText] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [exportPreview, setExportPreview] = useState(null);
+
   const loadOverview = useCallback(async (simIds = null, projKey = null) => {
     setLoading(true);
     setError(null);
@@ -190,6 +203,105 @@ export default function App() {
     navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 1600);
+  };
+
+  const handleBumpRevision = async (nodeId) => {
+    setBumpingNode(true);
+    setActionNotice(null);
+    setError(null);
+    try {
+      const res = await invoke('bumpNodeRevision', {
+        projectKey: selectedProjectKey || data?.projectKey,
+        nodeId,
+        createEcoTicket: createEcoOnBump,
+      });
+      if (res?.overview) setData(res.overview);
+      const b = res?.bumpResult;
+      setActionNotice({
+        ok: true,
+        text: `Revision bumped on ${b.nodeId}: ${b.fromRevision} → ${b.toRevision}. Linked Confluence specs re-audited in real time.${
+          b.createdIssueKey ? ` Created Jira ECO ${b.createdIssueKey}.` : ''
+        }`,
+        issueKey: b.createdIssueKey || null,
+      });
+    } catch (err) {
+      setError(err?.message || 'Failed to bump part revision.');
+    } finally {
+      setBumpingNode(false);
+    }
+  };
+
+  const handleUpdateNodeStatus = async (nodeId, status) => {
+    setUpdatingStatus(true);
+    setError(null);
+    try {
+      const updated = await invoke('updateNodeStatus', {
+        projectKey: selectedProjectKey || data?.projectKey,
+        nodeId,
+        status,
+      });
+      setData(updated);
+    } catch (err) {
+      setError(err?.message || 'Failed to update node status.');
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
+  const handleImportBom = async (e) => {
+    e.preventDefault();
+    if (!importText.trim()) return;
+    setImporting(true);
+    setError(null);
+    setActionNotice(null);
+    try {
+      const res = await invoke('importBomData', {
+        projectKey: selectedProjectKey || data?.projectKey,
+        format: importFormat,
+        rawText: importText,
+        mode: importMode,
+      });
+      if (res?.overview) setData(res.overview);
+      setShowImportDrawer(false);
+      setImportText('');
+      setActionNotice({
+        ok: true,
+        text: `PLM BOM import (${res.importResult.mode}) validated acyclic DAG and ingested ${res.importResult.importedNodes} node(s) (${res.importResult.totalNodes} total).`,
+      });
+    } catch (err) {
+      setError(err?.message || 'BOM import validation failed.');
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleLoadSampleCsv = () => {
+    setImportFormat('csv');
+    setImportMode('merge');
+    setImportText(
+      [
+        'partNumber,name,revision,category,criticality,parentPartNumber,supplier,batchCode',
+        'PN-9410,Coolant Circulation Pump,Rev-A,component,high,TCM-42,Bosch Mobility,BATCH-P941',
+        'PN-9422,HV Pre-Charge Contactor,Rev-B,component,critical,BDU-18,TE Connectivity,BATCH-K204',
+      ].join('\n')
+    );
+  };
+
+  const handleExportBom = async (fmt) => {
+    try {
+      const res = await invoke('exportBomCsv', {
+        projectKey: selectedProjectKey || data?.projectKey,
+      });
+      if (res?.ok) {
+        const text = fmt === 'json' ? res.json : res.csv;
+        setExportPreview({ format: fmt.toUpperCase(), text });
+        navigator.clipboard?.writeText(text).catch(() => {});
+        setCopiedId(`exp-${fmt}`);
+        setTimeout(() => setCopiedId(null), 1800);
+      }
+    } catch (err) {
+      setError(err?.message || 'Failed to export BOM.');
+    }
   };
 
   const selectedNode = useMemo(() => {
@@ -366,7 +478,10 @@ export default function App() {
               Exit Simulation ({simulatedNodeIds.join(', ')})
             </button>
           )}
-          <button className="tt-btn" onClick={() => setShowAddPart((v) => !v)}>
+          <button className="tt-btn" onClick={() => { setShowImportDrawer((v) => !v); setShowAddPart(false); }}>
+            {showImportDrawer ? 'Close PLM' : 'Import / Export BOM'}
+          </button>
+          <button className="tt-btn" onClick={() => { setShowAddPart((v) => !v); setShowImportDrawer(false); }}>
             <PlusIcon />
             {showAddPart ? 'Close Editor' : 'Add Part'}
           </button>
@@ -431,6 +546,98 @@ export default function App() {
             Dismiss
           </button>
         </div>
+      )}
+
+      {actionNotice && (
+        <div className={`tt-notice ${actionNotice.ok ? 'tt-notice-ok' : 'tt-notice-danger'}`}>
+          <div>
+            {actionNotice.text}{' '}
+            {actionNotice.issueKey && (
+              <button className="tt-link tt-mono" onClick={() => openPath(`/browse/${actionNotice.issueKey}`)}>
+                Open {actionNotice.issueKey} <ExternalIcon />
+              </button>
+            )}
+          </div>
+          <button className="tt-btn tt-btn-subtle tt-btn-sm" onClick={() => setActionNotice(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Optional PLM CSV / JSON Import & Export Drawer */}
+      {showImportDrawer && (
+        <form className="tt-drawer-form" onSubmit={handleImportBom}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+            <div>
+              <strong style={{ fontSize: 12.5 }}>PLM Hardware BOM Import / Export (DAG Cycle-Validated)</strong>
+              <div style={{ fontSize: 11.5, color: '#626f86' }}>
+                Paste Teamcenter / Windchill / SolidWorks CSV or JSON exports. DFS validation rejects circular assemblies.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button type="button" className="tt-btn tt-btn-sm" onClick={handleLoadSampleCsv}>
+                Load Sample PLM CSV
+              </button>
+              <button type="button" className="tt-btn tt-btn-sm" onClick={() => handleExportBom('csv')}>
+                {copiedId === 'exp-csv' ? 'Copied CSV' : 'Export CSV'}
+              </button>
+              <button type="button" className="tt-btn tt-btn-sm" onClick={() => handleExportBom('json')}>
+                {copiedId === 'exp-json' ? 'Copied JSON' : 'Export JSON'}
+              </button>
+              <button type="button" className="tt-btn tt-btn-subtle tt-btn-sm" onClick={() => setShowImportDrawer(false)}>
+                Close
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 10, marginBottom: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <select
+              className="tt-select"
+              style={{ height: 28 }}
+              value={importFormat}
+              onChange={(e) => setImportFormat(e.target.value)}
+            >
+              <option value="csv">Format: CSV Table</option>
+              <option value="json">Format: JSON Graph</option>
+            </select>
+            <select
+              className="tt-select"
+              style={{ height: 28 }}
+              value={importMode}
+              onChange={(e) => setImportMode(e.target.value)}
+            >
+              <option value="merge">Mode: Merge into active BOM</option>
+              <option value="replace">Mode: Replace BOM topology</option>
+            </select>
+          </div>
+
+          <textarea
+            className="tt-textarea"
+            placeholder="partNumber,name,revision,category,criticality,parentPartNumber,supplier,batchCode"
+            value={importText}
+            onChange={(e) => setImportText(e.target.value)}
+          />
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10 }}>
+            <button type="submit" className="tt-btn tt-btn-primary tt-btn-sm" disabled={importing || !importText.trim()}>
+              {importing ? 'Validating DAG & Importing…' : 'Validate DAG & Import BOM'}
+            </button>
+          </div>
+
+          {exportPreview && (
+            <div style={{ marginTop: 12 }}>
+              <div className="tt-section-label">
+                Exported {exportPreview.format} (copied to clipboard)
+              </div>
+              <textarea
+                className="tt-textarea"
+                readOnly
+                value={exportPreview.text}
+                style={{ minHeight: 90, background: '#ffffff' }}
+              />
+            </div>
+          )}
+        </form>
       )}
 
       {/* Optional Add Part Drawer */}
@@ -661,21 +868,66 @@ export default function App() {
                   <span className="tt-kv-v tt-mono">{selectedNode.batchCode}</span>
                   <span className="tt-kv-k">Role Owner</span>
                   <span className="tt-kv-v">{selectedNode.subsystemOwnerHint}</span>
+                  <span className="tt-kv-k">Status</span>
+                  <span className="tt-kv-v">
+                    <select
+                      className="tt-select"
+                      style={{ height: 26, fontSize: 11.5, width: '100%' }}
+                      value={selectedNode.status}
+                      disabled={updatingStatus}
+                      onChange={(e) => handleUpdateNodeStatus(selectedNode.id, e.target.value)}
+                    >
+                      <option value="nominal">Nominal (Cleared)</option>
+                      <option value="under_eco">Under ECO</option>
+                      <option value="fault_active">Active Field Fault</option>
+                      <option value="containment_hold">Containment Hold</option>
+                    </select>
+                  </span>
                 </div>
               </div>
 
-              <button
-                className={`tt-btn ${
-                  simulatedNodeIds.includes(selectedNode.id) ? 'tt-btn-danger' : 'tt-btn-primary'
-                }`}
-                style={{ width: '100%' }}
-                onClick={() => handleSimulateNode(selectedNode.id)}
-              >
-                <TargetIcon />
-                {simulatedNodeIds.includes(selectedNode.id)
-                  ? 'Reset Fault Simulation'
-                  : `Simulate Fault on ${selectedNode.partNumber}`}
-              </button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                <button
+                  className={`tt-btn ${
+                    simulatedNodeIds.includes(selectedNode.id) ? 'tt-btn-danger' : 'tt-btn-primary'
+                  }`}
+                  style={{ width: '100%' }}
+                  onClick={() => handleSimulateNode(selectedNode.id)}
+                >
+                  <TargetIcon />
+                  {simulatedNodeIds.includes(selectedNode.id)
+                    ? 'Reset Fault Simulation'
+                    : `Simulate Fault on ${selectedNode.partNumber}`}
+                </button>
+
+                <button
+                  className="tt-btn"
+                  style={{ width: '100%' }}
+                  disabled={bumpingNode}
+                  onClick={() => handleBumpRevision(selectedNode.id)}
+                >
+                  {bumpingNode
+                    ? 'Bumping Revision…'
+                    : `Bump Revision (${selectedNode.revision} → next)`}
+                </button>
+                <label
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 11.5,
+                    color: '#626f86',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={createEcoOnBump}
+                    onChange={(e) => setCreateEcoOnBump(e.target.checked)}
+                  />
+                  Auto-create linked Jira ECO ticket on bump
+                </label>
+              </div>
 
               <hr className="tt-divider" />
 
@@ -1050,6 +1302,46 @@ export default function App() {
                     ))}
                   </tbody>
                 </table>
+              )}
+
+              {(bom.revisionHistory || []).length > 0 && (
+                <>
+                  <div className="tt-section-label" style={{ marginTop: 18 }}>
+                    Live Revision Audit Log ({bom.revisionHistory.length})
+                  </div>
+                  <table className="tt-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: 110 }}>Part</th>
+                        <th style={{ width: 140 }}>Transition</th>
+                        <th>Engineer</th>
+                        <th style={{ width: 110 }}>Jira ECO</th>
+                        <th style={{ width: 160 }}>Timestamp (UTC)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bom.revisionHistory.map((ev) => (
+                        <tr key={ev.id}>
+                          <td className="tt-mono"><strong>{ev.partNumber}</strong></td>
+                          <td className="tt-mono">{ev.fromRevision} → {ev.toRevision}</td>
+                          <td>{ev.actor}</td>
+                          <td className="tt-mono">
+                            {ev.jiraIssueKey ? (
+                              <button className="tt-link" onClick={() => openPath(`/browse/${ev.jiraIssueKey}`)}>
+                                {ev.jiraIssueKey} <ExternalIcon />
+                              </button>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td className="tt-mono" style={{ color: '#626f86' }}>
+                            {ev.timestamp.slice(0, 19).replace('T', ' ')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
               )}
             </div>
           )}
