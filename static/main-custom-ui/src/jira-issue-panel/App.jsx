@@ -1,10 +1,22 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { events, invoke, router, view } from '@forge/bridge';
+import {
+  AlertIcon,
+  ExternalIcon,
+  FileDocIcon,
+  RefreshIcon,
+} from '../components/Icons';
 
-function verdictStyle(verdict) {
-  if (verdict === 'BLOCKED') return { pill: 'tt-pill-danger', color: '#c9372c' };
-  if (verdict === 'AT_RISK') return { pill: 'tt-pill-warn', color: '#b65c02' };
-  return { pill: 'tt-pill-success', color: '#1f845a' };
+function verdictLozenge(verdict) {
+  if (verdict === 'BLOCKED') return 'tt-loz-danger-bold';
+  if (verdict === 'AT_RISK') return 'tt-loz-warn';
+  return 'tt-loz-ok';
+}
+
+function scoreColor(score) {
+  if (score < 45) return '#c9372c';
+  if (score < 78) return '#e56910';
+  return '#1f845a';
 }
 
 export default function App() {
@@ -40,7 +52,7 @@ export default function App() {
         setIssueType(res.issueType);
       }
     } catch (err) {
-      setError(err?.message || 'Failed to run TorqueTrace analysis.');
+      setError(err?.message || 'Failed to load TorqueTrace issue analysis.');
     } finally {
       setLoading(false);
     }
@@ -82,7 +94,7 @@ export default function App() {
       setData(updated);
       setShowBinder(false);
     } catch (err) {
-      setError(err?.message || 'Failed to bind issue to BOM parts.');
+      setError(err?.message || 'Failed to link issue to BOM.');
     } finally {
       setSavingBind(false);
     }
@@ -93,19 +105,10 @@ export default function App() {
     setDossierBanner(null);
     try {
       const res = await invoke('generate8dDossier', { siteBaseUrl: siteUrl });
-      if (res?.ok) {
-        setDossierBanner({
-          ok: true,
-          title: res.confluencePage?.title || res.report?.pageTitle,
-          url: res.confluencePage?.url || null,
-          note: res.confluenceError || 'Posted summary comment + Confluence link onto this Jira issue.',
-        });
-        loadAnalysis();
-      } else {
-        setDossierBanner({ ok: false, note: res?.message || 'Failed to generate 8D dossier.' });
-      }
+      setDossierBanner(res);
+      await loadAnalysis();
     } catch (err) {
-      setDossierBanner({ ok: false, note: err?.message || '8D generation failed.' });
+      setError(err?.message || 'Failed to generate 8D Containment Dossier.');
     } finally {
       setGenerating8d(false);
     }
@@ -113,17 +116,21 @@ export default function App() {
 
   if (loading && !data) {
     return (
-      <div className="tt-root">
-        <div className="tt-card">Analyzing physical BOM lineage &amp; Atlassian Teamwork Graph…</div>
+      <div className="tt-panel">
+        <div className="tt-box" style={{ color: '#626f86' }}>
+          Evaluating physical BOM blast radius and Teamwork Graph context…
+        </div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="tt-root">
-        <div className="tt-alert tt-alert-danger">
-          <strong>TorqueTrace Error:</strong> {error}{' '}
+      <div className="tt-panel">
+        <div className="tt-notice tt-notice-danger">
+          <div>
+            <strong>TorqueTrace Error:</strong> {error}
+          </div>
           <button className="tt-btn tt-btn-sm" onClick={loadAnalysis}>
             Retry
           </button>
@@ -134,46 +141,39 @@ export default function App() {
 
   if (!data?.seeded) {
     return (
-      <div className="tt-root">
-        <div className="tt-alert tt-alert-warn">
-          <strong>TorqueTrace BOM Not Initialized for {data?.projectKey}</strong>
-          <p style={{ margin: '6px 0 0' }}>
-            Open <strong>TorqueTrace BOM Graph</strong> in the left Jira project sidebar and click{' '}
-            <strong>1-Click Seed EV Motorsport Program</strong> to create live ECO/NCR scenarios,
-            Confluence FMEAs, and the interactive hardware graph.
-          </p>
+      <div className="tt-panel">
+        <div className="tt-notice tt-notice-twg" style={{ marginBottom: 0 }}>
+          <div>
+            <strong>Hardware BOM not initialized for this project.</strong> Open{' '}
+            <strong>Apps → Your apps → TorqueTrace BOM Graph</strong> to seed the Apex-E26 EV
+            Powertrain program.
+          </div>
         </div>
       </div>
     );
   }
 
-  const isAnalyzed = Boolean(data.bound || data.autoDetected);
+  const hasAnalysis = Boolean(data.bound || data.autoDetected);
 
-  if (!isAnalyzed || showBinder) {
+  if (!hasAnalysis || showBinder) {
     return (
-      <div className="tt-root">
-        <div className="tt-card">
-          <div className="tt-card-header">
-            <h4 className="tt-card-title">
-              Link <span className="tt-mono">{data.issueKey}</span> to Physical BOM ({data.programName})
-            </h4>
-            {isAnalyzed && (
-              <button className="tt-btn tt-btn-sm" onClick={() => setShowBinder(false)}>
+      <div className="tt-panel">
+        <div className="tt-box" style={{ marginBottom: 0 }}>
+          <div className="tt-box-head">
+            <h3 className="tt-box-title">
+              Link {data.issueKey} to Hardware BOM ({data.programName})
+            </h3>
+            {hasAnalysis && (
+              <button className="tt-btn tt-btn-subtle tt-btn-sm" onClick={() => setShowBinder(false)}>
                 Cancel
               </button>
             )}
           </div>
-          <p style={{ marginTop: 0, color: '#5e6c84' }}>
-            Select one or more hardware parts, firmware modules, or assemblies impacted by this ticket
-            to unlock multi-hop blast-radius, collision detection, and Confluence FMEA drift auditing.
-          </p>
-
-          <div style={{ marginBottom: 10, display: 'flex', gap: 8, alignItems: 'center' }}>
-            <span style={{ fontWeight: 700, fontSize: 11 }}>Ticket Role:</span>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 10 }}>
+            <span style={{ fontSize: 11.5, color: '#626f86', fontWeight: 600 }}>Role:</span>
             {['ECO', 'NCR', 'REQUAL'].map((t) => (
               <button
                 key={t}
-                type="button"
                 className={`tt-chip ${issueType === t ? 'selected' : ''}`}
                 onClick={() => setIssueType(t)}
               >
@@ -181,31 +181,23 @@ export default function App() {
               </button>
             ))}
           </div>
-
           <div className="tt-chip-grid" style={{ marginBottom: 12 }}>
-            {(data.bomNodes || []).map((n) => {
-              const sel = selectedNodes.includes(n.id);
-              return (
-                <button
-                  key={n.id}
-                  type="button"
-                  className={`tt-chip ${sel ? 'selected' : ''}`}
-                  onClick={() => toggleNode(n.id)}
-                >
-                  <span className="tt-mono">{n.partNumber}</span>
-                  <span>{n.name}</span>
-                  <span style={{ color: '#5e6c84', fontSize: 10 }}>({n.revision})</span>
-                </button>
-              );
-            })}
+            {(data.bomNodes || []).map((n) => (
+              <button
+                key={n.id}
+                className={`tt-chip ${selectedNodes.includes(n.id) ? 'selected' : ''}`}
+                onClick={() => toggleNode(n.id)}
+              >
+                <span className="tt-mono">{n.partNumber}</span> {n.name} ({n.revision})
+              </button>
+            ))}
           </div>
-
           <button
-            className="tt-btn tt-btn-primary"
+            className="tt-btn tt-btn-primary tt-btn-sm"
             disabled={selectedNodes.length === 0 || savingBind}
             onClick={handleSaveBind}
           >
-            {savingBind ? 'Linking & Running Graph Engine…' : `Analyze Blast Radius (${selectedNodes.length} selected)`}
+            {savingBind ? 'Analyzing…' : `Link ${selectedNodes.length} BOM Node(s)`}
           </button>
         </div>
       </div>
@@ -213,115 +205,115 @@ export default function App() {
   }
 
   const { containment, blastRadius, collisions, specAudits, ownership, existingReport } = data;
-  const vStyle = verdictStyle(containment.verdict);
-  const invalidatedCount = specAudits.filter((s) => s.status === 'INVALIDATED').length;
+  const invalidatedSpecs = (specAudits || []).filter((s) => s.status !== 'CURRENT');
 
   return (
-    <div className="tt-root">
-      {/* Top Action & Verdict Header */}
+    <div className="tt-panel">
+      {/* Compact Native Issue Toolbar */}
       <div
         style={{
           display: 'flex',
           flexWrap: 'wrap',
-          alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 10,
-          marginBottom: 12,
+          alignItems: 'center',
+          gap: 8,
+          marginBottom: 10,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span className={`tt-pill ${vStyle.pill}`}>{containment.verdictLabel}</span>
-          <span className="tt-pill tt-pill-brand tt-mono">
-            BOM: {data.linkedNodeIds.join(', ')}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+          <span className={`tt-lozenge ${verdictLozenge(containment.verdict)}`}>
+            {containment.verdictLabel}
           </span>
-          <span className="tt-pill tt-pill-twg">
-            Teamwork Graph: {ownership?.telemetry?.status === 'live' ? 'LIVE' : 'ENRICHED'}
+          <span className="tt-lozenge tt-loz-neutral tt-mono">
+            Score {containment.score}/100
           </span>
-          {data.autoDetected && (
-            <span className="tt-pill tt-pill-neutral">Auto-matched from issue text</span>
-          )}
+          <span
+            className={`tt-lozenge ${
+              ownership?.telemetry?.status === 'live' ? 'tt-loz-twg' : 'tt-loz-neutral'
+            }`}
+          >
+            TWG {ownership?.telemetry?.status === 'live' ? 'Live' : 'Active'}
+          </span>
         </div>
 
-        <div className="tt-actions-row">
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           <button
             className="tt-btn tt-btn-primary tt-btn-sm"
             onClick={handleGenerate8d}
             disabled={generating8d}
           >
-            {generating8d ? 'Generating 8D Dossier…' : 'Generate 8D Dossier (Confluence)'}
+            <FileDocIcon />
+            {generating8d ? 'Generating…' : 'Export 8D Dossier'}
           </button>
           <button className="tt-btn tt-btn-sm" onClick={() => setShowBinder(true)}>
             Edit BOM Links
           </button>
-          <button className="tt-btn tt-btn-sm" onClick={loadAnalysis} disabled={loading}>
-            Refresh
+          <button className="tt-btn tt-btn-subtle tt-btn-sm" onClick={loadAnalysis} title="Refresh">
+            <RefreshIcon />
           </button>
         </div>
       </div>
 
-      {dossierBanner && (
-        <div className={`tt-alert ${dossierBanner.ok ? 'tt-alert-success' : 'tt-alert-danger'}`}>
-          <strong>{dossierBanner.ok ? '8D Containment Dossier Published: ' : 'Notice: '}</strong>
-          {dossierBanner.url ? (
-            <button className="tt-link-btn" onClick={() => openPath(dossierBanner.url)}>
-              {dossierBanner.title} ↗
-            </button>
-          ) : (
-            <span>{dossierBanner.title || dossierBanner.note}</span>
-          )}
-          {dossierBanner.url && <div style={{ fontSize: 11, marginTop: 3 }}>{dossierBanner.note}</div>}
+      {dossierBanner?.ok && (
+        <div className="tt-notice tt-notice-ok">
+          <div>
+            <strong>8D Dossier published.</strong> Jira comment posted.{' '}
+            {dossierBanner.confluencePage?.url ? (
+              <button className="tt-link" onClick={() => openPath(dossierBanner.confluencePage.url)}>
+                {dossierBanner.confluencePage.title} <ExternalIcon />
+              </button>
+            ) : (
+              dossierBanner.confluenceError
+            )}
+          </div>
         </div>
       )}
 
-      {/* KPI Strip */}
-      <div className="tt-kpi-grid">
-        <div className="tt-kpi-card">
-          <div className="tt-kpi-label">Ship Confidence</div>
-          <div className="tt-kpi-value" style={{ color: vStyle.color }}>
+      {/* Compact Horizontal Metric Strip */}
+      <div
+        className="tt-metric-rail"
+        style={{ gridTemplateColumns: 'repeat(4, 1fr)', marginBottom: 10 }}
+      >
+        <div className="tt-metric-cell" style={{ padding: '8px 12px' }}>
+          <div className="tt-metric-label">Confidence</div>
+          <div className="tt-metric-value" style={{ fontSize: 17, color: scoreColor(containment.score) }}>
             {containment.score}
-            <span style={{ fontSize: 13, fontWeight: 600, color: '#5e6c84' }}>/100</span>
-          </div>
-          <div className="tt-kpi-sub">{containment.breakdown.length} penalty factor(s)</div>
-        </div>
-
-        <div className="tt-kpi-card">
-          <div className="tt-kpi-label">Blast Radius</div>
-          <div className="tt-kpi-value">{blastRadius.impactedNodes.length}</div>
-          <div className="tt-kpi-sub">
-            {blastRadius.maxHop} hops · {blastRadius.affectedLots.length} lot(s) affected
+            <span className="tt-metric-unit"> / 100</span>
           </div>
         </div>
-
-        <div className="tt-kpi-card">
-          <div className="tt-kpi-label">ECO Collisions</div>
+        <div className="tt-metric-cell" style={{ padding: '8px 12px' }}>
+          <div className="tt-metric-label">Blast Radius</div>
+          <div className="tt-metric-value" style={{ fontSize: 17 }}>
+            {blastRadius.maxHop}
+            <span className="tt-metric-unit"> hops · {blastRadius.affectedLots.length} lots</span>
+          </div>
+        </div>
+        <div className="tt-metric-cell" style={{ padding: '8px 12px' }}>
+          <div className="tt-metric-label">Collisions</div>
           <div
-            className="tt-kpi-value"
-            style={{ color: collisions.length > 0 ? '#c9372c' : '#1f845a' }}
+            className="tt-metric-value"
+            style={{ fontSize: 17, color: collisions.length > 0 ? '#c9372c' : '#1f845a' }}
           >
             {collisions.length}
           </div>
-          <div className="tt-kpi-sub">
-            {collisions.length > 0 ? 'Shared assembly overlap!' : 'No concurrent conflicts'}
-          </div>
         </div>
-
-        <div className="tt-kpi-card">
-          <div className="tt-kpi-label">Invalidated Specs</div>
+        <div className="tt-metric-cell" style={{ padding: '8px 12px' }}>
+          <div className="tt-metric-label">Spec Drift</div>
           <div
-            className="tt-kpi-value"
-            style={{ color: invalidatedCount > 0 ? '#b65c02' : '#1f845a' }}
+            className="tt-metric-value"
+            style={{ fontSize: 17, color: invalidatedSpecs.length > 0 ? '#c9372c' : '#1f845a' }}
           >
-            {invalidatedCount}
+            {invalidatedSpecs.length}
           </div>
-          <div className="tt-kpi-sub">of {specAudits.length} linked Confluence docs</div>
         </div>
       </div>
 
-      {/* Active ECO / NCR Collisions */}
+      {/* Active Hardware Envelope Collisions */}
       {collisions.length > 0 && (
-        <div className="tt-alert tt-alert-danger">
-          <div style={{ fontWeight: 800, marginBottom: 6, color: '#c9372c' }}>
-            ACTIVE HARDWARE ENVELOPE COLLISIONS ({collisions.length})
+        <div className="tt-notice tt-notice-danger" style={{ flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+            <AlertIcon />
+            Active Hardware Envelope Collisions ({collisions.length})
           </div>
           {collisions.map((c) => {
             const other = c.issueA.issueKey === data.issueKey ? c.issueB : c.issueA;
@@ -329,158 +321,150 @@ export default function App() {
               <div
                 key={c.id}
                 style={{
-                  background: '#ffffff',
-                  border: '1px solid #fd9891',
-                  borderRadius: 6,
-                  padding: '8px 10px',
-                  marginBottom: 6,
+                  paddingTop: 6,
+                  borderTop: '1px solid rgba(174,46,36,0.16)',
+                  width: '100%',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span className="tt-pill tt-pill-danger">{c.severity}</span>
+                <div>
+                  <span className="tt-lozenge tt-loz-danger-bold" style={{ marginRight: 6 }}>
+                    {c.severity}
+                  </span>
+                  Collides with{' '}
                   <button
-                    className="tt-link-btn tt-mono"
+                    className="tt-link tt-mono"
                     onClick={() => openPath(`/browse/${other.issueKey}`)}
                   >
-                    {other.issueKey} ↗
-                  </button>
-                  <span style={{ fontWeight: 600 }}>{other.summary}</span>
+                    {other.issueKey} <ExternalIcon />
+                  </button>{' '}
+                  ({other.issueType}) on{' '}
+                  <strong className="tt-mono">
+                    {c.sharedNodes.map((n) => n.id).join(', ')}
+                  </strong>
                 </div>
-                <div style={{ fontSize: 11.5, color: '#44546f', marginTop: 4 }}>
-                  <strong>Shared Hardware:</strong>{' '}
-                  <span className="tt-mono">
-                    {c.sharedNodes.map((n) => `${n.id} (${n.name})`).join(', ')}
-                  </span>
-                </div>
-                <div style={{ fontSize: 11.5, color: '#172b4d', marginTop: 3 }}>
-                  <strong>Action:</strong> {c.recommendation}
-                </div>
+                <div style={{ fontSize: 12, marginTop: 2 }}>{c.recommendation}</div>
               </div>
             );
           })}
         </div>
       )}
 
-      {/* Multi-Hop Propagation Paths to Vehicle Lots */}
-      <div className="tt-card">
-        <div className="tt-card-header">
-          <h4 className="tt-card-title">Multi-Hop Physical Propagation Paths</h4>
-          <span className="tt-pill tt-pill-neutral">Index {blastRadius.blastIndex}/100</span>
+      {/* Multi-Hop Propagation Paths */}
+      <div className="tt-box">
+        <div className="tt-box-head">
+          <h4 className="tt-box-title">Multi-Hop Propagation Paths</h4>
+          <span className="tt-mono" style={{ color: '#626f86' }}>
+            Index {blastRadius.blastIndex}/100
+          </span>
         </div>
-        {blastRadius.affectedLots.length > 0 ? (
+        {(blastRadius.affectedLots || []).length > 0 ? (
           blastRadius.affectedLots.map((lot) => (
-            <div key={lot.id} className="tt-path-strip">
+            <div key={lot.id} className="tt-path-row">
               {lot.propagationPath.map((nodeId, idx) => (
                 <React.Fragment key={`${lot.id}-${nodeId}`}>
                   <span
-                    className={`tt-pill tt-mono ${
+                    className={`tt-lozenge tt-mono ${
                       idx === 0
-                        ? 'tt-pill-danger'
+                        ? 'tt-loz-danger'
                         : idx === lot.propagationPath.length - 1
-                          ? 'tt-pill-warn'
-                          : 'tt-pill-brand'
+                          ? 'tt-loz-warn'
+                          : 'tt-loz-neutral'
                     }`}
                   >
                     {nodeId}
                   </span>
                   {idx < lot.propagationPath.length - 1 && (
-                    <span style={{ color: '#5e6c84', fontWeight: 700 }}>→</span>
+                    <span style={{ color: '#626f86' }}>→</span>
                   )}
                 </React.Fragment>
               ))}
-              <span style={{ fontSize: 11.5, color: '#5e6c84', marginLeft: 4 }}>
-                ({lot.batchCode})
+              <span className="tt-mono" style={{ color: '#626f86', marginLeft: 4 }}>
+                {lot.batchCode}
               </span>
             </div>
           ))
         ) : (
-          <div style={{ color: '#5e6c84' }}>
-            Impacted nodes: {blastRadius.impactedNodes.map((n) => n.id).join(' → ')}
+          <div className="tt-mono" style={{ color: '#626f86' }}>
+            {blastRadius.impactedNodes.map((n) => n.id).join(' → ')}
           </div>
         )}
       </div>
 
-      {/* Confluence Validation Spec Drift */}
-      <div className="tt-card">
-        <div className="tt-card-header">
-          <h4 className="tt-card-title">Confluence FMEA &amp; Validation Spec Audit</h4>
-          <span className="tt-pill tt-pill-neutral">{specAudits.length} document(s)</span>
-        </div>
-        {specAudits.length === 0 ? (
-          <div style={{ color: '#5e6c84' }}>No Confluence validation documents linked to this envelope.</div>
-        ) : (
-          specAudits.map((spec) => (
+      {/* Confluence Spec Audit */}
+      {specAudits.length > 0 && (
+        <div className="tt-box">
+          <div className="tt-box-head">
+            <h4 className="tt-box-title">Confluence Validation Specs</h4>
+            <span className="tt-mono" style={{ color: '#626f86' }}>
+              {specAudits.length} linked
+            </span>
+          </div>
+          {specAudits.map((spec) => (
             <div
               key={spec.id}
               style={{
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'flex-start',
-                gap: 10,
-                padding: '7px 0',
-                borderBottom: '1px solid #ebecf0',
+                gap: 8,
+                padding: '6px 0',
+                borderBottom: '1px solid #f1f2f4',
               }}
             >
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <span
-                    className={`tt-pill ${
-                      spec.status === 'INVALIDATED'
-                        ? 'tt-pill-danger'
-                        : spec.status === 'REVIEW_REQUIRED'
-                          ? 'tt-pill-warn'
-                          : 'tt-pill-success'
-                    }`}
-                  >
-                    {spec.status}
-                  </span>
-                  <span className="tt-pill tt-pill-neutral">{spec.specType}</span>
-                  {spec.pageUrl ? (
-                    <button className="tt-link-btn" onClick={() => openPath(spec.pageUrl)}>
-                      {spec.pageTitle} ↗
-                    </button>
-                  ) : (
-                    <strong>{spec.pageTitle}</strong>
-                  )}
-                </div>
-                <div style={{ fontSize: 11.5, color: '#5e6c84', marginTop: 3 }}>{spec.reason}</div>
+                <span
+                  className={`tt-lozenge ${
+                    spec.status === 'INVALIDATED'
+                      ? 'tt-loz-danger-bold'
+                      : spec.status === 'REVIEW_REQUIRED'
+                        ? 'tt-loz-warn'
+                        : 'tt-loz-ok'
+                  }`}
+                  style={{ marginRight: 6 }}
+                >
+                  {spec.status}
+                </span>
+                {spec.pageUrl ? (
+                  <button className="tt-link" onClick={() => openPath(spec.pageUrl)}>
+                    {spec.pageTitle} <ExternalIcon />
+                  </button>
+                ) : (
+                  <strong>{spec.pageTitle}</strong>
+                )}
+                <div style={{ fontSize: 11.5, color: '#626f86', marginTop: 2 }}>{spec.reason}</div>
               </div>
-              <span className="tt-mono" style={{ fontSize: 11, color: '#5e6c84', whiteSpace: 'nowrap' }}>
+              <span className="tt-mono" style={{ color: '#626f86', whiteSpace: 'nowrap' }}>
                 v{spec.confluenceVersion}
               </span>
             </div>
-          ))
-        )}
-      </div>
+          ))}
+        </div>
+      )}
 
-      {/* Teamwork Graph Context Owners & Bus-Factor */}
-      <div className="tt-card">
-        <div className="tt-card-header">
-          <h4 className="tt-card-title">Required Sign-Off Owners (Teamwork Graph)</h4>
-          <span
-            className={`tt-pill ${
-              ownership?.busFactorWarning?.level === 'HEALTHY' ? 'tt-pill-success' : 'tt-pill-twg'
-            }`}
-          >
-            Bus Factor: {ownership?.busFactorWarning?.busFactor ?? 1}
+      {/* Teamwork Graph Ownership */}
+      <div className="tt-box" style={{ marginBottom: 0 }}>
+        <div className="tt-box-head">
+          <h4 className="tt-box-title">Teamwork Graph Sign-Off Owners</h4>
+          <span className="tt-lozenge tt-loz-twg">
+            Bus Factor {ownership?.busFactorWarning?.busFactor ?? 1}
           </span>
         </div>
-        <div style={{ fontSize: 11.5, color: '#44546f', marginBottom: 8 }}>
+        <div style={{ fontSize: 12, color: '#44546f', marginBottom: 8 }}>
           {ownership?.busFactorWarning?.message}
         </div>
         <div className="tt-chip-grid">
-          {(ownership?.owners || []).map((o) => (
-            <span key={o.displayName} className="tt-pill tt-pill-neutral">
-              <strong>{o.displayName}</strong> · {o.roles.join(', ')} (wt {o.contextScore})
-              {o.twgVerified ? ' · TWG ✓' : ''}
+          {(ownership?.owners || []).slice(0, 4).map((o) => (
+            <span key={o.displayName} className="tt-lozenge tt-loz-neutral">
+              {o.displayName} · wt {o.contextScore}
+              {o.twgVerified ? ' · TWG' : ''}
             </span>
           ))}
         </div>
         {existingReport?.pageUrl && (
-          <div style={{ marginTop: 10, fontSize: 11.5 }}>
+          <div style={{ marginTop: 8, fontSize: 12 }}>
             Latest 8D Dossier:{' '}
-            <button className="tt-link-btn" onClick={() => openPath(existingReport.pageUrl)}>
-              {existingReport.pageTitle} ↗
+            <button className="tt-link" onClick={() => openPath(existingReport.pageUrl)}>
+              {existingReport.pageTitle} <ExternalIcon />
             </button>
           </div>
         )}

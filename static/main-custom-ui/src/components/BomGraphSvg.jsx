@@ -1,28 +1,56 @@
 import React, { useMemo } from 'react';
 
 const TIER_COLUMNS = [
-  { key: 'leaf', title: 'Components & Firmware', categories: ['component', 'firmware'], x: 24 },
-  { key: 'subassembly', title: 'Sub-Assemblies', categories: ['subassembly'], x: 280 },
-  { key: 'system', title: 'Vehicle Systems', categories: ['system'], x: 536 },
-  { key: 'lot', title: 'Production Lots', categories: ['lot'], x: 792 },
+  { key: 'leaf', title: '01 · Components & Firmware', categories: ['component', 'firmware'], x: 24 },
+  { key: 'subassembly', title: '02 · Sub-Assemblies', categories: ['subassembly'], x: 296 },
+  { key: 'system', title: '03 · Vehicle Systems', categories: ['system'], x: 568 },
+  { key: 'lot', title: '04 · Production Lots', categories: ['lot'], x: 840 },
 ];
 
-const NODE_W = 204;
-const NODE_H = 74;
-const ROW_GAP = 18;
+const NODE_W = 224;
+const NODE_H = 78;
+const ROW_GAP = 16;
 const TOP_OFFSET = 46;
 
-function statusColors(status, isOrigin, isImpacted) {
+function nodeVisualState(status, isOrigin, isImpacted) {
   if (isOrigin || status === 'fault_active') {
-    return { stroke: '#c9372c', bg: '#fff5f4', badge: '#c9372c', label: 'FAULT / ORIGIN' };
+    return {
+      accent: '#c9372c',
+      border: '#e26d63',
+      bg: '#fff9f8',
+      tagBg: '#ffeceb',
+      tagInk: '#ae2e24',
+      label: isOrigin ? 'ORIGIN' : 'FAULT',
+    };
   }
   if (status === 'containment_hold') {
-    return { stroke: '#de350b', bg: '#ffeceb', badge: '#de350b', label: 'HOLD' };
+    return {
+      accent: '#c9372c',
+      border: '#e5a49f',
+      bg: '#ffffff',
+      tagBg: '#ffeceb',
+      tagInk: '#ae2e24',
+      label: 'HOLD',
+    };
   }
   if (status === 'under_eco' || isImpacted) {
-    return { stroke: '#e56910', bg: '#fff8eb', badge: '#a54800', label: isImpacted ? 'IMPACTED' : 'ECO' };
+    return {
+      accent: '#e56910',
+      border: '#e8b68c',
+      bg: '#ffffff',
+      tagBg: '#fff7d6',
+      tagInk: '#974f0c',
+      label: isImpacted ? 'IMPACTED' : 'ECO',
+    };
   }
-  return { stroke: '#94a3b8', bg: '#ffffff', badge: '#1f845a', label: 'NOMINAL' };
+  return {
+    accent: '#97a0af',
+    border: '#dfe1e6',
+    bg: '#ffffff',
+    tagBg: '#f1f2f4',
+    tagInk: '#44546f',
+    label: 'NOMINAL',
+  };
 }
 
 export default function BomGraphSvg({
@@ -49,8 +77,8 @@ export default function BomGraphSvg({
       });
     });
 
-    const width = 1020;
-    const height = Math.max(360, TOP_OFFSET + maxRows * (NODE_H + ROW_GAP) + 22);
+    const width = 1088;
+    const height = Math.max(368, TOP_OFFSET + maxRows * (NODE_H + ROW_GAP) + 20);
     return { positions, width, height };
   }, [bom]);
 
@@ -68,7 +96,7 @@ export default function BomGraphSvg({
     return map;
   }, [bom]);
 
-  const invalidatedSpecByNode = useMemo(() => {
+  const staleSpecByNode = useMemo(() => {
     const map = new Map();
     for (const s of specAudits) {
       if (s.status !== 'INVALIDATED') continue;
@@ -80,64 +108,72 @@ export default function BomGraphSvg({
   }, [specAudits]);
 
   return (
-    <div className="tt-svg-wrap">
+    <div className="tt-svg-stage">
       <svg
         width="100%"
         viewBox={`0 0 ${layout.width} ${layout.height}`}
-        style={{ minWidth: 880, display: 'block' }}
+        style={{ minWidth: 920, display: 'block' }}
         role="img"
-        aria-label="Interactive Hardware BOM Blast-Radius Graph"
+        aria-label="Hardware BOM Schematic Blast-Radius Graph"
       >
         <defs>
+          {/* Architectural CAD dot-grid background */}
+          <pattern id="tt-cad-grid" width="16" height="16" patternUnits="userSpaceOnUse">
+            <circle cx="1" cy="1" r="0.85" fill="#dfe1e6" />
+          </pattern>
           <marker
-            id="arrow-neutral"
+            id="tt-arrow-idle"
             viewBox="0 0 10 10"
             refX="8"
             refY="5"
-            markerWidth="6"
-            markerHeight="6"
+            markerWidth="5.5"
+            markerHeight="5.5"
             orient="auto"
           >
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8" />
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#b3bac5" />
           </marker>
           <marker
-            id="arrow-impact"
+            id="tt-arrow-hot"
             viewBox="0 0 10 10"
             refX="8"
             refY="5"
-            markerWidth="7"
-            markerHeight="7"
+            markerWidth="6.5"
+            markerHeight="6.5"
             orient="auto"
           >
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#c9372c" />
+            <path d="M 0 1.2 L 9.5 5 L 0 8.8 z" fill="#c9372c" />
           </marker>
         </defs>
 
-        {/* Column Tier Headers */}
+        {/* Drafting grid canvas */}
+        <rect x="0" y="0" width={layout.width} height={layout.height} fill="url(#tt-cad-grid)" />
+
+        {/* Column Tier Headers (Hairline Technical Rails) */}
         {TIER_COLUMNS.map((col) => (
           <g key={col.key}>
-            <rect
-              x={col.x}
-              y={10}
-              width={NODE_W}
-              height={24}
-              rx={5}
-              fill="#e2e8f0"
-            />
             <text
-              x={col.x + NODE_W / 2}
-              y={26}
-              textAnchor="middle"
-              fontSize="11"
+              x={col.x + 2}
+              y={22}
+              fontSize="10"
               fontWeight="700"
-              fill="#334155"
+              letterSpacing="0.06em"
+              fill="#626f86"
+              fontFamily="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
             >
               {col.title.toUpperCase()}
             </text>
+            <line
+              x1={col.x}
+              y1={30}
+              x2={col.x + NODE_W}
+              y2={30}
+              stroke="#dfe1e6"
+              strokeWidth="1"
+            />
           </g>
         ))}
 
-        {/* Directed Edges */}
+        {/* Directed BOM Signal Lines */}
         {(bom?.edges || []).map((edge) => {
           const fromPos = layout.positions.get(edge.from);
           const toPos = layout.positions.get(edge.to);
@@ -147,97 +183,174 @@ export default function BomGraphSvg({
           const y1 = fromPos.y + NODE_H / 2;
           const x2 = toPos.x;
           const y2 = toPos.y + NODE_H / 2;
-          const dx = Math.max(40, (x2 - x1) * 0.5);
+          const dx = Math.max(36, (x2 - x1) * 0.48);
           const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
 
           const isImpacted = impactedEdges.has(`${edge.from}->${edge.to}`);
           return (
-            <path
-              key={`${edge.from}->${edge.to}`}
-              d={d}
-              fill="none"
-              stroke={isImpacted ? '#c9372c' : '#cbd5e1'}
-              strokeWidth={isImpacted ? 2.6 : 1.5}
-              className={isImpacted ? 'tt-edge-impacted' : ''}
-              markerEnd={isImpacted ? 'url(#arrow-impact)' : 'url(#arrow-neutral)'}
-              opacity={impactedSet.size > 0 && !isImpacted ? 0.45 : 1}
-            />
+            <g key={`${edge.from}->${edge.to}`}>
+              <path
+                d={d}
+                fill="none"
+                stroke={isImpacted ? '#c9372c' : '#c1c7d0'}
+                strokeWidth={isImpacted ? 2 : 1.25}
+                className={isImpacted ? 'tt-edge-active' : ''}
+                markerEnd={isImpacted ? 'url(#tt-arrow-hot)' : 'url(#tt-arrow-idle)'}
+                opacity={impactedSet.size > 0 && !isImpacted ? 0.38 : 1}
+              />
+            </g>
           );
         })}
 
-        {/* BOM Nodes */}
+        {/* Hardware Schematic Nodes */}
         {Array.from(layout.positions.values()).map(({ x, y, node }) => {
           const isOrigin = originSet.has(node.id);
           const isImpacted = impactedSet.has(node.id);
           const isSelected = selectedNodeId === node.id;
-          const colors = statusColors(node.status, isOrigin, isImpacted);
+          const vis = nodeVisualState(node.status, isOrigin, isImpacted);
           const issueCount = issueCountByNode.get(node.id) || 0;
-          const staleSpecCount = invalidatedSpecByNode.get(node.id) || 0;
+          const staleCount = staleSpecByNode.get(node.id) || 0;
           const dimmed = impactedSet.size > 0 && !isImpacted && !isSelected;
+          const shortRev = String(node.revision || '').replace(/^Build-/i, 'B');
+
+          const hasIn = (bom?.edges || []).some((e) => e.to === node.id);
+          const hasOut = (bom?.edges || []).some((e) => e.from === node.id);
 
           return (
             <g
               key={node.id}
               transform={`translate(${x}, ${y})`}
-              style={{ cursor: 'pointer', opacity: dimmed ? 0.52 : 1 }}
+              style={{ cursor: 'pointer', opacity: dimmed ? 0.48 : 1 }}
               onClick={() => onSelectNode(node.id)}
             >
+              {/* Selection focus ring */}
+              {isSelected && (
+                <rect
+                  x={-3}
+                  y={-3}
+                  width={NODE_W + 6}
+                  height={NODE_H + 6}
+                  rx={6}
+                  fill="none"
+                  stroke="#0c66e4"
+                  strokeWidth={2}
+                />
+              )}
+
+              {/* Card Body */}
               <rect
                 width={NODE_W}
                 height={NODE_H}
-                rx={8}
-                fill={colors.bg}
-                stroke={isSelected ? '#0c66e4' : colors.stroke}
-                strokeWidth={isSelected ? 3 : isOrigin || isImpacted ? 2 : 1.2}
+                rx={4}
+                fill={vis.bg}
+                stroke={isSelected ? '#0c66e4' : vis.border}
+                strokeWidth={isSelected ? 1.5 : 1}
               />
-              {/* Left accent strip */}
+
+              {/* Crisp 3px left status rail */}
               <rect
                 x={0}
                 y={0}
-                width={5}
+                width={3.5}
                 height={NODE_H}
-                rx={2}
-                fill={isSelected ? '#0c66e4' : colors.badge}
+                rx={1.5}
+                fill={isSelected ? '#0c66e4' : vis.accent}
               />
-              {/* Part number + Revision (compact so it never collides with badge) */}
+
+              {/* Precision connection ports */}
+              {hasIn && (
+                <circle
+                  cx={0}
+                  cy={NODE_H / 2}
+                  r={3}
+                  fill="#ffffff"
+                  stroke={isImpacted ? '#c9372c' : '#97a0af'}
+                  strokeWidth={1.4}
+                />
+              )}
+              {hasOut && (
+                <circle
+                  cx={NODE_W}
+                  cy={NODE_H / 2}
+                  r={3}
+                  fill="#ffffff"
+                  stroke={isImpacted ? '#c9372c' : '#97a0af'}
+                  strokeWidth={1.4}
+                />
+              )}
+
+              {/* Top row: Monospace Part ID + Rev */}
               <text
                 x={12}
-                y={19}
+                y={20}
                 fontSize="11"
-                fontWeight="800"
-                fontFamily="monospace"
-                fill="#0f172a"
+                fontWeight="700"
+                fontFamily="'Cascadia Mono', Consolas, monospace"
+                fill="#172b4d"
               >
-                {`${node.partNumber} · ${node.revision.replace(/^Build-/i, 'B')}`.slice(0, 17)}
+                {node.partNumber}
               </text>
-              {/* Status badge */}
+              <text
+                x={12 + node.partNumber.length * 6.8 + 6}
+                y={20}
+                fontSize="10"
+                fontWeight="500"
+                fontFamily="'Cascadia Mono', Consolas, monospace"
+                fill="#626f86"
+              >
+                {shortRev}
+              </text>
+
+              {/* Right status lozenge */}
               <rect
-                x={NODE_W - 66}
-                y={7}
-                width={58}
-                height={15}
-                rx={7}
-                fill={colors.badge}
+                x={NODE_W - 64}
+                y={8}
+                width={56}
+                height={16}
+                rx={3}
+                fill={vis.tagBg}
               />
               <text
-                x={NODE_W - 37}
-                y={17.5}
+                x={NODE_W - 36}
+                y={19}
                 textAnchor="middle"
                 fontSize="8.5"
                 fontWeight="700"
-                fill="#ffffff"
+                letterSpacing="0.04em"
+                fill={vis.tagInk}
               >
-                {isOrigin ? 'ORIGIN' : colors.label.slice(0, 8)}
+                {vis.label}
               </text>
-              {/* Name */}
-              <text x={12} y={38} fontSize="11.5" fontWeight="600" fill="#1e293b">
-                {node.name.length > 26 ? `${node.name.slice(0, 25)}…` : node.name}
+
+              {/* Middle row: Part name */}
+              <text
+                x={12}
+                y={41}
+                fontSize="12"
+                fontWeight="600"
+                fill="#172b4d"
+                fontFamily="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+              >
+                {node.name.length > 28 ? `${node.name.slice(0, 27)}…` : node.name}
               </text>
-              {/* Metadata Footer */}
-              <text x={12} y={58} fontSize="10" fill="#475569">
+
+              {/* Hairline footer separator */}
+              <line x1={12} y1={52} x2={NODE_W - 10} y2={52} stroke="#f1f2f4" strokeWidth="1" />
+
+              {/* Bottom metadata rail */}
+              <text
+                x={12}
+                y={67}
+                fontSize="10"
+                fill="#626f86"
+                fontFamily="'Cascadia Mono', Consolas, monospace"
+              >
                 {issueCount > 0 ? `${issueCount} Jira` : '0 Jira'}
-                {staleSpecCount > 0 ? ` · ⚠ ${staleSpecCount} Stale Spec` : ` · ${node.batchCode}`}
+                {staleCount > 0 ? ` · ${staleCount} Spec Drift` : ` · ${node.batchCode.slice(0, 14)}`}
               </text>
+              {staleCount > 0 && (
+                <circle cx={NODE_W - 14} cy={63.5} r={3.5} fill="#c9372c" />
+              )}
             </g>
           );
         })}

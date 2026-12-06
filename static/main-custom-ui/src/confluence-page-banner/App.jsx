@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { invoke, router, view } from '@forge/bridge';
+import { AlertIcon, BrandMark, CheckIcon, ExternalIcon, PlusIcon } from '../components/Icons';
 
 export default function App() {
   const [data, setData] = useState(null);
@@ -7,7 +8,6 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  // Quick-Bind state for unlinked Confluence pages
   const [showLinker, setShowLinker] = useState(false);
   const [selectedProject, setSelectedProject] = useState('');
   const [specType, setSpecType] = useState('FMEA');
@@ -82,8 +82,8 @@ export default function App() {
 
   if (loading) {
     return (
-      <div style={{ padding: '6px 12px', fontSize: 12, color: '#626f86' }}>
-        TorqueTrace: Checking live BOM qualification lineage…
+      <div style={{ padding: '6px 10px', fontSize: 12, color: '#626f86' }}>
+        TorqueTrace · Checking hardware BOM qualification status…
       </div>
     );
   }
@@ -97,11 +97,10 @@ export default function App() {
       <div
         style={{
           padding: '7px 12px',
+          background: '#f7f8f9',
+          border: '1px solid #dfe1e6',
+          borderRadius: 4,
           fontSize: 12,
-          color: '#44546f',
-          background: '#f7f8fa',
-          border: '1px solid #dcdfe4',
-          borderRadius: 7,
         }}
       >
         <div
@@ -113,26 +112,27 @@ export default function App() {
             gap: 8,
           }}
         >
-          <span>
-            <strong style={{ color: '#172b4d' }}>TorqueTrace</strong> · Not bound to a hardware BOM component yet.
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#44546f' }}>
+            <BrandMark size={14} />
+            <strong style={{ color: '#172b4d' }}>TorqueTrace</strong>
+            <span>·</span>
+            <span>Not bound to a hardware BOM component</span>
           </span>
           {activeProgram && (
-            <button
-              className="tt-btn tt-btn-sm"
-              onClick={() => setShowLinker((v) => !v)}
-            >
-              {showLinker ? 'Close' : '+ Link Page to Hardware BOM'}
+            <button className="tt-btn tt-btn-sm" onClick={() => setShowLinker((v) => !v)}>
+              {!showLinker && <PlusIcon size={12} />}
+              {showLinker ? 'Close' : 'Link to BOM'}
             </button>
           )}
         </div>
 
         {showLinker && activeProgram && (
-          <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid #dcdfe4' }}>
+          <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid #dfe1e6' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 8 }}>
               {programs.length > 1 && (
                 <select
                   className="tt-select"
-                  style={{ width: 'auto', padding: '4px 8px' }}
+                  style={{ height: 28 }}
                   value={activeProgram.projectKey}
                   onChange={(e) => {
                     setSelectedProject(e.target.value);
@@ -148,13 +148,13 @@ export default function App() {
               )}
               <select
                 className="tt-select"
-                style={{ width: 'auto', padding: '4px 8px' }}
+                style={{ height: 28 }}
                 value={specType}
                 onChange={(e) => setSpecType(e.target.value)}
               >
                 <option value="FMEA">FMEA Safety Matrix</option>
                 <option value="VALIDATION_TEST">Validation Test Protocol</option>
-                <option value="WORK_INSTRUCTION">Assembly Work Instruction</option>
+                <option value="WORK_INSTRUCTION">Work Instruction</option>
                 <option value="HOMOLOGATION">Homologation Spec</option>
               </select>
               <button
@@ -162,7 +162,7 @@ export default function App() {
                 disabled={selectedNodes.length === 0 || saving}
                 onClick={handleBindPage}
               >
-                {saving ? 'Binding…' : `Bind to ${selectedNodes.length} Part(s)`}
+                {saving ? 'Binding…' : `Bind ${selectedNodes.length} Part(s)`}
               </button>
             </div>
             <div className="tt-chip-grid">
@@ -185,26 +185,21 @@ export default function App() {
   if (data.kind === 'DOSSIER_8D') {
     const r = data.report;
     return (
-      <div
-        className="tt-alert tt-alert-twg"
-        style={{
-          margin: 0,
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-        }}
-      >
-        <div>
-          <span className="tt-pill tt-pill-twg" style={{ marginRight: 8 }}>
-            TORQUETRACE 8D DOSSIER
+      <div className="tt-notice tt-notice-twg" style={{ margin: 0, alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <span className="tt-lozenge tt-loz-twg">8D DOSSIER</span>
+          <strong>{data.programName}</strong>
+          <span>·</span>
+          <span>
+            Ticket{' '}
+            <button className="tt-link tt-mono" onClick={() => openIssue(r.issueKey)}>
+              {r.issueKey} <ExternalIcon />
+            </button>
           </span>
-          <strong>{data.programName}</strong> · Source Ticket:{' '}
-          <button className="tt-link-btn tt-mono" onClick={() => openIssue(r.issueKey)}>
-            {r.issueKey} ↗
-          </button>{' '}
-          · Snapshot Score: <strong>{r.score}/100</strong> ({r.verdict})
+          <span>·</span>
+          <span className="tt-mono">
+            Score {r.score}/100 ({r.verdict})
+          </span>
         </div>
       </div>
     );
@@ -213,41 +208,30 @@ export default function App() {
   const audit = data.audit;
   const isInvalid = audit?.status === 'INVALIDATED';
   const isReview = audit?.status === 'REVIEW_REQUIRED';
-  const alertClass = isInvalid
-    ? 'tt-alert-danger'
+  const noticeClass = isInvalid
+    ? 'tt-notice-danger'
     : isReview
-      ? 'tt-alert-warn'
-      : 'tt-alert-success';
-  const pillClass = isInvalid
-    ? 'tt-pill-danger'
+      ? 'tt-notice-warn'
+      : 'tt-notice-ok';
+  const lozClass = isInvalid
+    ? 'tt-loz-danger-bold'
     : isReview
-      ? 'tt-pill-warn'
-      : 'tt-pill-success';
+      ? 'tt-loz-warn'
+      : 'tt-loz-ok';
 
   return (
-    <div
-      className={`tt-alert ${alertClass}`}
-      style={{
-        margin: 0,
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 10,
-      }}
-    >
+    <div className={`tt-notice ${noticeClass}`} style={{ margin: 0, alignItems: 'center' }}>
       <div style={{ flex: 1, minWidth: 260 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 7 }}>
-          <span className={`tt-pill ${pillClass}`}>
-            {isInvalid ? '⚠ SPEC INVALIDATED' : isReview ? 'REVIEW REQUIRED' : '✓ QUALIFIED'}
+          <span className={`tt-lozenge ${lozClass}`}>
+            {isInvalid ? <AlertIcon size={11} /> : <CheckIcon size={11} />}
+            {isInvalid ? 'SPEC INVALIDATED' : isReview ? 'REVIEW REQUIRED' : 'QUALIFIED'}
           </span>
-          <strong>TorqueTrace ({data.programName})</strong>
-          <span className="tt-mono" style={{ fontSize: 11 }}>
-            {data.specType}
-          </span>
+          <strong>{data.programName}</strong>
+          <span className="tt-lozenge tt-loz-neutral tt-mono">{data.specType}</span>
           {data.collisionsCount > 0 && (
-            <span className="tt-pill tt-pill-danger">
-              {data.collisionsCount} ACTIVE ECO COLLISIONS
+            <span className="tt-lozenge tt-loz-danger">
+              {data.collisionsCount} Active Collisions
             </span>
           )}
         </div>
@@ -265,11 +249,11 @@ export default function App() {
         </div>
         {(data.relatedTickets || []).length > 0 && (
           <div style={{ fontSize: 11.5, marginTop: 4 }}>
-            Linked Jira ECO/NCRs:{' '}
+            Linked Jira tickets:{' '}
             {data.relatedTickets.map((t, idx) => (
               <React.Fragment key={t.issueKey}>
-                <button className="tt-link-btn tt-mono" onClick={() => openIssue(t.issueKey)}>
-                  {t.issueKey} ({t.issueType}) ↗
+                <button className="tt-link tt-mono" onClick={() => openIssue(t.issueKey)}>
+                  {t.issueKey} ({t.issueType}) <ExternalIcon />
                 </button>
                 {idx < data.relatedTickets.length - 1 ? ' · ' : ''}
               </React.Fragment>
@@ -284,7 +268,7 @@ export default function App() {
           onClick={handleRequalify}
           disabled={saving}
         >
-          {saving ? 'Updating Baseline…' : '✓ Mark Re-Qualified to Current BOM'}
+          {saving ? 'Updating…' : 'Mark Re-Qualified'}
         </button>
       )}
     </div>
