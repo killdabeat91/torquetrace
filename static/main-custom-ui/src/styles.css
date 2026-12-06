@@ -435,7 +435,7 @@ body {
 
 .tt-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-template-columns: minmax(0, 1fr) 292px;
   border: 1px solid var(--border);
   border-radius: 6px;
   overflow: hidden;

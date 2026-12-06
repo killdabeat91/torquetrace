@@ -1,16 +1,16 @@
 import React, { useMemo } from 'react';
 
 const TIER_COLUMNS = [
-  { key: 'leaf', title: '01 · Components & Firmware', categories: ['component', 'firmware'], x: 24 },
-  { key: 'subassembly', title: '02 · Sub-Assemblies', categories: ['subassembly'], x: 296 },
-  { key: 'system', title: '03 · Vehicle Systems', categories: ['system'], x: 568 },
-  { key: 'lot', title: '04 · Production Lots', categories: ['lot'], x: 840 },
+  { key: 'leaf', title: '01 · Components & Firmware', categories: ['component', 'firmware'], x: 16 },
+  { key: 'subassembly', title: '02 · Sub-Assemblies', categories: ['subassembly'], x: 254 },
+  { key: 'system', title: '03 · Vehicle Systems', categories: ['system'], x: 492 },
+  { key: 'lot', title: '04 · Production Lots', categories: ['lot'], x: 730 },
 ];
 
-const NODE_W = 224;
-const NODE_H = 78;
-const ROW_GAP = 16;
-const TOP_OFFSET = 46;
+const NODE_W = 204;
+const NODE_H = 74;
+const ROW_GAP = 14;
+const TOP_OFFSET = 42;
 
 function nodeVisualState(status, isOrigin, isImpacted) {
   if (isOrigin || status === 'fault_active') {
@@ -77,8 +77,8 @@ export default function BomGraphSvg({
       });
     });
 
-    const width = 1088;
-    const height = Math.max(368, TOP_OFFSET + maxRows * (NODE_H + ROW_GAP) + 20);
+    const width = 950;
+    const height = Math.max(352, TOP_OFFSET + maxRows * (NODE_H + ROW_GAP) + 18);
     return { positions, width, height };
   }, [bom]);
 
@@ -112,7 +112,7 @@ export default function BomGraphSvg({
       <svg
         width="100%"
         viewBox={`0 0 ${layout.width} ${layout.height}`}
-        style={{ minWidth: 920, display: 'block' }}
+        style={{ minWidth: 660, display: 'block' }}
         role="img"
         aria-label="Hardware BOM Schematic Blast-Radius Graph"
       >
@@ -303,18 +303,18 @@ export default function BomGraphSvg({
 
               {/* Right status lozenge */}
               <rect
-                x={NODE_W - 64}
+                x={NODE_W - 60}
                 y={8}
-                width={56}
-                height={16}
+                width={52}
+                height={15}
                 rx={3}
                 fill={vis.tagBg}
               />
               <text
-                x={NODE_W - 36}
-                y={19}
+                x={NODE_W - 34}
+                y={18.5}
                 textAnchor="middle"
-                fontSize="8.5"
+                fontSize="8"
                 fontWeight="700"
                 letterSpacing="0.04em"
                 fill={vis.tagInk}
@@ -325,23 +325,23 @@ export default function BomGraphSvg({
               {/* Middle row: Part name */}
               <text
                 x={12}
-                y={41}
-                fontSize="12"
+                y={39}
+                fontSize="11.5"
                 fontWeight="600"
                 fill="#172b4d"
                 fontFamily="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
               >
-                {node.name.length > 28 ? `${node.name.slice(0, 27)}…` : node.name}
+                {node.name.length > 25 ? `${node.name.slice(0, 24)}…` : node.name}
               </text>
 
               {/* Hairline footer separator */}
-              <line x1={12} y1={52} x2={NODE_W - 10} y2={52} stroke="#f1f2f4" strokeWidth="1" />
+              <line x1={12} y1={50} x2={NODE_W - 10} y2={50} stroke="#f1f2f4" strokeWidth="1" />
 
               {/* Bottom metadata rail */}
               <text
                 x={12}
-                y={67}
-                fontSize="10"
+                y={64}
+                fontSize="9.8"
                 fill="#626f86"
                 fontFamily="'Cascadia Mono', Consolas, monospace"
               >
@@ -349,7 +349,7 @@ export default function BomGraphSvg({
                 {staleCount > 0 ? ` · ${staleCount} Spec Drift` : ` · ${node.batchCode.slice(0, 14)}`}
               </text>
               {staleCount > 0 && (
-                <circle cx={NODE_W - 14} cy={63.5} r={3.5} fill="#c9372c" />
+                <circle cx={NODE_W - 13} cy={60.5} r={3.2} fill="#c9372c" />
               )}
             </g>
           );
