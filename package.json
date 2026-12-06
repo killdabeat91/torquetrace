@@ -1,0 +1,19 @@
+{
+  "name": "torquetrace",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hardware ECO blast-radius, collision detection, Confluence FMEA invalidation, and 8D containment dossiers on Atlassian Forge.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/graphEngine.test.mjs",
+    "build:ui": "npm --prefix static/main-custom-ui run build",
+    "lint": "forge lint",
+    "deploy:dev": "npm run build:ui && forge deploy --non-interactive -e development",
+    "deploy:prod": "npm run build:ui && forge deploy --non-interactive -e production"
+  },
+  "dependencies": {
+    "@forge/api": "^8.0.0",
+    "@forge/kvs": "^2.1.3",
+    "@forge/resolver": "^2.0.0"
+  }
+}

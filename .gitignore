@@ -1,0 +1,10 @@
+node_modules/
+static/main-custom-ui/node_modules/
+static/main-custom-ui/build/
+.idea/
+.vscode/
+/.forge/
+*.log
+.env
+.env.*
+.DS_Store

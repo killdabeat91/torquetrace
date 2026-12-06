@@ -1,0 +1,226 @@
+modules:
+  rovo:agent:
+    - key: torquetrace-chief-engineer
+      name: TorqueTrace Chief Engineer
+      description: Hardware ECO blast-radius, collision detection, FMEA staleness, and 8D containment agent powered by BOM Graph and Teamwork Graph.
+      prompt: >
+        You are TorqueTrace Chief Engineer, an automotive and EV manufacturing
+        release-gate specialist running inside Atlassian Forge.
+
+        Your job is to give engineering and quality teams grounded physical and
+        organizational context before they approve an Engineering Change Order
+        (ECO), triage a field Non-Conformance Report (NCR), or modify embedded
+        firmware.
+
+        Always follow the eco-containment-audit skill workflow and invoke the
+        TorqueTrace tools rather than guessing. Report exact release-gate verdicts
+        (BLOCKED / AT_RISK / READY_TO_SHIP), containment confidence scores,
+        multi-hop BOM propagation paths, colliding Jira tickets, invalidated
+        Confluence specs, and Teamwork Graph sign-off owners with any bus-factor
+        warnings.
+
+        Only call generate-8d-dossier when the user explicitly asks to create or
+        publish an 8D Containment Dossier.
+      conversationStarters:
+        - Check active ECO collisions across our EV hardware program
+        - Before editing bms_thermal_ctrl.c on TCM-42, is there any containment hold?
+        - Who must sign off on changes to Coolant Valve Seal PN-3109?
+      actions:
+        - analyze-eco-blast-radius
+        - detect-eco-collisions
+        - check-component-pre-change
+        - find-subsystem-owners
+        - generate-8d-dossier
+      skills:
+        - eco-containment-audit
+
+  rovo:skill:
+    - key: eco-containment-audit
+      source:
+        dir: skills/eco-containment-audit
+      dependencies:
+        tools:
+          - analyze-eco-blast-radius
+          - detect-eco-collisions
+          - check-component-pre-change
+          - find-subsystem-owners
+          - generate-8d-dossier
+
+  rovo:mcp:
+    - key: torquetrace-mcp
+      name: TorqueTrace Hardware MCP
+      tools:
+        - analyze-eco-blast-radius
+        - detect-eco-collisions
+        - check-component-pre-change
+        - find-subsystem-owners
+        - generate-8d-dossier
+
+  action:
+    - key: analyze-eco-blast-radius
+      name: Analyze ECO Blast Radius
+      function: fn-analyze-blast-radius
+      actionVerb: GET
+      description: Computes multi-hop BOM blast radius, ECO collisions, invalidated Confluence specs, containment score, and Teamwork Graph owners for a Jira ECO/NCR.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: Jira ECO or NCR issue key (e.g., PROJ-12).
+        projectKey:
+          title: Project Key
+          type: string
+          required: false
+          description: Optional Jira project key.
+
+    - key: detect-eco-collisions
+      name: Detect Active ECO Collisions
+      function: fn-detect-collisions
+      actionVerb: GET
+      description: Scans open Jira ECOs and NCRs in a hardware program to detect direct part collisions and shared sub-assembly envelope conflicts across the BOM graph.
+      inputs:
+        projectKey:
+          title: Project Key
+          type: string
+          required: false
+          description: Optional Jira project key (defaults to active BOM program).
+
+    - key: check-component-pre-change
+      name: Check Hardware Component Guardrail
+      function: fn-check-pre-change
+      actionVerb: GET
+      description: Pre-change safety guardrail for engineers and IDE agents. Checks containment holds, ECO collisions, invalidated FMEAs, and owners for a part or firmware file.
+      inputs:
+        partOrQuery:
+          title: Part, Assembly, or Firmware File
+          type: string
+          required: true
+          description: Part number, assembly ID, or firmware module (e.g., TCM-42, PN-3109, bms_thermal_ctrl.c).
+        projectKey:
+          title: Project Key
+          type: string
+          required: false
+          description: Optional Jira project key.
+
+    - key: find-subsystem-owners
+      name: Find Subsystem Owners via TWG
+      function: fn-find-owners
+      actionVerb: GET
+      description: Queries Atlassian Teamwork Graph and Jira/Confluence authorship to identify required subsystem sign-off engineers, Teams, and Bus-Factor bottlenecks.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: false
+          description: Optional Jira issue key to resolve owners for.
+        partOrQuery:
+          title: Part or Subsystem
+          type: string
+          required: false
+          description: Optional BOM part or sub-assembly ID (e.g., TCM-42).
+        projectKey:
+          title: Project Key
+          type: string
+          required: false
+          description: Optional Jira project key.
+
+    - key: generate-8d-dossier
+      name: Generate 8D Containment Dossier
+      function: fn-generate-8d
+      actionVerb: CREATE
+      description: Generates an automotive 8D Containment Dossier page in Confluence with affected lots, collisions, invalidated specs, and sign-off table, and comments on Jira.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: Jira ECO or NCR issue key to generate the 8D Dossier for.
+        projectKey:
+          title: Project Key
+          type: string
+          required: false
+          description: Optional Jira project key.
+
+  jira:issuePanel:
+    - key: torquetrace-issue-panel
+      resource: main-custom-ui/entry
+      resolver:
+        function: fn-issue-panel
+      viewportSize: large
+      title: TorqueTrace — ECO Blast-Radius & Containment Radar
+      icon: https://developer.atlassian.com/platform/forge/images/issue-panel-icon.svg
+
+  jira:globalPage:
+    - key: torquetrace-global-page
+      resource: main-custom-ui/entry-2
+      resolver:
+        function: fn-project-page
+      title: TorqueTrace BOM Graph
+      layout: basic
+
+  jira:projectPage:
+    - key: torquetrace-project-page
+      resource: main-custom-ui/entry-2
+      resolver:
+        function: fn-project-page
+      title: TorqueTrace BOM Graph
+
+  confluence:pageBanner:
+    - key: torquetrace-confluence-banner
+      resource: main-custom-ui/entry-3
+      resolver:
+        function: fn-confluence-banner
+
+  function:
+    - key: fn-analyze-blast-radius
+      handler: actions.analyzeEcoBlastRadius
+    - key: fn-detect-collisions
+      handler: actions.detectEcoCollisionsAction
+    - key: fn-check-pre-change
+      handler: actions.checkComponentPreChangeAction
+    - key: fn-find-owners
+      handler: actions.findSubsystemOwnersAction
+    - key: fn-generate-8d
+      handler: actions.generate8dDossierAction
+    - key: fn-issue-panel
+      handler: jira-issue-panel.handler
+    - key: fn-project-page
+      handler: jira-project-page.handler
+    - key: fn-confluence-banner
+      handler: confluence-page-banner.handler
+
+resources:
+  - key: main-custom-ui
+    path: static/main-custom-ui/build
+    entry:
+      entry: jira-issue-panel.html
+      entry-2: jira-project-page.html
+      entry-3: confluence-page-banner.html
+
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - read:space:confluence
+    - read:page:confluence
+    - write:page:confluence
+    - read:graph:user:atlassian
+    - read:graph:issue:jira
+    - read:graph:page:confluence
+    - read:graph:project:jira
+
+app:
+  description: Hardware ECO blast-radius, collision detection, Confluence FMEA invalidation, and 8D containment dossiers powered by Teamwork Graph, Rovo, and MCP.
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/f2335d58-d674-44b8-9b40-16c0d87e43bd
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
