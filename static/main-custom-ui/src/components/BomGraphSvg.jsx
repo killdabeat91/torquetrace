@@ -113,7 +113,7 @@ export default function BomGraphSvg({
         width="100%"
         viewBox={`0 0 ${layout.width} ${layout.height}`}
         style={{ minWidth: 660, display: 'block' }}
-        role="img"
+        role="group"
         aria-label="Hardware BOM Schematic Blast-Radius Graph"
       >
         <defs>
@@ -211,7 +211,19 @@ export default function BomGraphSvg({
           const issueCount = issueCountByNode.get(node.id) || 0;
           const staleCount = staleSpecByNode.get(node.id) || 0;
           const dimmed = impactedSet.size > 0 && !isImpacted && !isSelected;
+          const partNumber = String(node.partNumber || node.id || '');
+          const nodeName = String(node.name || partNumber);
+          const batchCode = String(node.batchCode || node.supplier || 'N/A');
           const shortRev = String(node.revision || '').replace(/^Build-/i, 'B');
+          const displayPart = partNumber.length > 11 ? `${partNumber.slice(0, 10)}…` : partNumber;
+          const revX = 12 + displayPart.length * 6.6 + 5;
+          const maxRevChars = Math.max(0, Math.floor((NODE_W - 64 - revX) / 6.2));
+          const displayRev =
+            maxRevChars >= 3
+              ? shortRev.length > maxRevChars
+                ? `${shortRev.slice(0, maxRevChars - 1)}…`
+                : shortRev
+              : '';
 
           const hasIn = (bom?.edges || []).some((e) => e.to === node.id);
           const hasOut = (bom?.edges || []).some((e) => e.from === node.id);
@@ -220,8 +232,17 @@ export default function BomGraphSvg({
             <g
               key={node.id}
               transform={`translate(${x}, ${y})`}
-              style={{ cursor: 'pointer', opacity: dimmed ? 0.48 : 1 }}
+              role="button"
+              tabIndex={0}
+              aria-label={`Select BOM node ${partNumber} ${nodeName} ${shortRev}`}
+              style={{ cursor: 'pointer', opacity: dimmed ? 0.48 : 1, outline: 'none' }}
               onClick={() => onSelectNode(node.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectNode(node.id);
+                }
+              }}
             >
               {/* Selection focus ring */}
               {isSelected && (
@@ -288,18 +309,20 @@ export default function BomGraphSvg({
                 fontFamily="'Cascadia Mono', Consolas, monospace"
                 fill="#172b4d"
               >
-                {node.partNumber}
+                {displayPart}
               </text>
-              <text
-                x={12 + node.partNumber.length * 6.8 + 6}
-                y={20}
-                fontSize="10"
-                fontWeight="500"
-                fontFamily="'Cascadia Mono', Consolas, monospace"
-                fill="#626f86"
-              >
-                {shortRev}
-              </text>
+              {displayRev && (
+                <text
+                  x={revX}
+                  y={20}
+                  fontSize="10"
+                  fontWeight="500"
+                  fontFamily="'Cascadia Mono', Consolas, monospace"
+                  fill="#626f86"
+                >
+                  {displayRev}
+                </text>
+              )}
 
               {/* Right status lozenge */}
               <rect
@@ -331,7 +354,7 @@ export default function BomGraphSvg({
                 fill="#172b4d"
                 fontFamily="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
               >
-                {node.name.length > 25 ? `${node.name.slice(0, 24)}…` : node.name}
+                {nodeName.length > 25 ? `${nodeName.slice(0, 24)}…` : nodeName}
               </text>
 
               {/* Hairline footer separator */}
@@ -346,7 +369,7 @@ export default function BomGraphSvg({
                 fontFamily="'Cascadia Mono', Consolas, monospace"
               >
                 {issueCount > 0 ? `${issueCount} Jira` : '0 Jira'}
-                {staleCount > 0 ? ` · ${staleCount} Spec Drift` : ` · ${node.batchCode.slice(0, 14)}`}
+                {staleCount > 0 ? ` · ${staleCount} Spec Drift` : ` · ${batchCode.slice(0, 14)}`}
               </text>
               {staleCount > 0 && (
                 <circle cx={NODE_W - 13} cy={60.5} r={3.2} fill="#c9372c" />

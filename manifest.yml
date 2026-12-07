@@ -214,6 +214,15 @@ permissions:
 
 app:
   description: Hardware ECO blast-radius, collision detection, Confluence FMEA invalidation, and 8D containment dossiers powered by Teamwork Graph, Rovo, and MCP.
+  rovo:
+    tag: torque
+    description: Hardware BOM blast-radius, ECO collision, FMEA drift, and 8D containment tools.
+    keywords:
+      - bom
+      - eco
+      - fmea
+      - hardware
+      - automotive
   runtime:
     name: nodejs24.x
     memoryMB: 256

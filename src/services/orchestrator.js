@@ -119,9 +119,13 @@ export async function getProjectOverview({ projectKey, cloudId = null, simulated
           )
           .map((n) => n.id);
 
+  const simulationActive = Array.isArray(simulatedNodeIds) && simulatedNodeIds.length > 0;
   const blastRadius = computeBlastRadius(bom, activeNodeIds);
   const collisions = detectEcoCollisions(bom, liveIssueMap);
-  const specAudits = auditSpecInvalidation(bom, blastRadius.impactedNodeIds, liveConfluenceMap);
+  const specAuditTargetIds = simulationActive
+    ? blastRadius.impactedNodeIds
+    : (bom.nodes || []).map((n) => n.id);
+  const specAudits = auditSpecInvalidation(bom, specAuditTargetIds, liveConfluenceMap);
 
   const ownership = await resolveTeamworkGraphContext({
     cloudId,
@@ -255,7 +259,22 @@ export async function analyzeIssueContext({ issueKey, projectKey = null, cloudId
   }
 
   const blastRadius = computeBlastRadius(bom, matchedNodeIds);
-  const collisions = detectEcoCollisions(bom, liveIssueMap, binding ? cleanIssueKey : null);
+  const bomForCollisions = binding
+    ? bom
+    : {
+        ...bom,
+        issueBindings: [
+          {
+            issueKey: cleanIssueKey,
+            issueType: 'ECO',
+            summary: issueSummary,
+            status: issueStatus,
+            nodeIds: matchedNodeIds,
+          },
+          ...(bom.issueBindings || []),
+        ],
+      };
+  const collisions = detectEcoCollisions(bomForCollisions, liveIssueMap, cleanIssueKey);
   const specAudits = auditSpecInvalidation(bom, blastRadius.impactedNodeIds, liveConfluenceMap);
 
   const relevantIssues = liveIssues.filter((i) =>
@@ -491,10 +510,21 @@ export async function generate8dContainmentDossier({ issueKey, projectKey = null
       storageHtml,
     });
     if (res.ok && res.page) {
+      const rawBase = res.page._links?.base ? String(res.page._links.base).replace(/\/$/, '') : '';
+      const rawWebUi = res.page._links?.webui ? String(res.page._links.webui) : '';
+      const cleanSiteBase = siteBaseUrl ? String(siteBaseUrl).replace(/\/$/, '') : '';
+      const resolvedUrl =
+        rawBase && rawWebUi
+          ? `${rawBase}${rawWebUi}`
+          : cleanSiteBase && rawWebUi
+            ? `${cleanSiteBase}/wiki${rawWebUi}`
+            : rawWebUi
+              ? `/wiki${rawWebUi}`
+              : null;
       createdPage = {
         id: String(res.page.id),
         title: res.page.title,
-        url: res.page._links?.webui ? `/wiki${res.page._links.webui}` : null,
+        url: resolvedUrl,
       };
     } else {
       confluenceError = JSON.stringify(res.error);
@@ -517,9 +547,15 @@ export async function generate8dContainmentDossier({ issueKey, projectKey = null
 
   await addJiraComment(analysis.issueKey, summaryLines);
 
-  if (createdPage && siteBaseUrl && createdPage.url) {
+  const remoteUrl = createdPage?.url?.startsWith('http')
+    ? createdPage.url
+    : createdPage?.url && siteBaseUrl
+      ? `${siteBaseUrl.replace(/\/$/, '')}${createdPage.url}`
+      : null;
+
+  if (createdPage && remoteUrl) {
     await addJiraRemoteLink(analysis.issueKey, {
-      url: `${siteBaseUrl.replace(/\/$/, '')}${createdPage.url}`,
+      url: remoteUrl,
       title: createdPage.title,
       summary: `TorqueTrace 8D Containment Score: ${analysis.containment.score}/100`,
     });

@@ -150,13 +150,18 @@ export default function App() {
     e.preventDefault();
     if (!newPart.partNumber || !newPart.name) return;
     setSavingPart(true);
+    setError(null);
     try {
+      const normalizedId = newPart.partNumber.trim().toUpperCase().replace(/\s+/g, '-');
       const updated = await invoke('addBomNode', {
         ...newPart,
+        supplier: newPart.supplier.trim() || undefined,
+        batchCode: newPart.batchCode.trim() || undefined,
         projectKey: selectedProjectKey || data?.projectKey,
       });
       setData(updated);
-      setSelectedNodeId(newPart.partNumber.trim().toUpperCase());
+      setSimulatedNodeIds([]);
+      setSelectedNodeId(normalizedId);
       setShowAddPart(false);
       setNewPart({
         partNumber: '',
@@ -184,7 +189,10 @@ export default function App() {
         projectKey: selectedProjectKey || data?.projectKey,
         siteBaseUrl: siteUrl,
       });
-      if (res?.overview) setData(res.overview);
+      if (res?.overview) {
+        setData(res.overview);
+        setSimulatedNodeIds([]);
+      }
       setReportNotice({
         ok: Boolean(res?.ok),
         issueKey,
@@ -215,7 +223,10 @@ export default function App() {
         nodeId,
         createEcoTicket: createEcoOnBump,
       });
-      if (res?.overview) setData(res.overview);
+      if (res?.overview) {
+        setData(res.overview);
+        setSimulatedNodeIds([]);
+      }
       const b = res?.bumpResult;
       setActionNotice({
         ok: true,
@@ -241,6 +252,7 @@ export default function App() {
         status,
       });
       setData(updated);
+      setSimulatedNodeIds([]);
     } catch (err) {
       setError(err?.message || 'Failed to update node status.');
     } finally {
@@ -261,7 +273,10 @@ export default function App() {
         rawText: importText,
         mode: importMode,
       });
-      if (res?.overview) setData(res.overview);
+      if (res?.overview) {
+        setData(res.overview);
+        setSimulatedNodeIds([]);
+      }
       setShowImportDrawer(false);
       setImportText('');
       setActionNotice({
@@ -707,8 +722,39 @@ export default function App() {
                 ))}
               </select>
             </div>
-          </div>
-          <button type="submit" className="tt-btn tt-btn-primary" disabled={savingPart}>
+              <div className="tt-field">
+                <label>Criticality</label>
+                <select
+                  className="tt-select"
+                  value={newPart.criticality}
+                  onChange={(e) => setNewPart({ ...newPart, criticality: e.target.value })}
+                >
+                  <option value="critical">Critical</option>
+                  <option value="high">High</option>
+                  <option value="medium">Medium</option>
+                  <option value="low">Low</option>
+                </select>
+              </div>
+              <div className="tt-field">
+                <label>Supplier</label>
+                <input
+                  className="tt-input"
+                  placeholder="Internal"
+                  value={newPart.supplier}
+                  onChange={(e) => setNewPart({ ...newPart, supplier: e.target.value })}
+                />
+              </div>
+              <div className="tt-field">
+                <label>Batch / Lot Code</label>
+                <input
+                  className="tt-input tt-mono"
+                  placeholder="BATCH-NEW"
+                  value={newPart.batchCode}
+                  onChange={(e) => setNewPart({ ...newPart, batchCode: e.target.value })}
+                />
+              </div>
+            </div>
+            <button type="submit" className="tt-btn tt-btn-primary" disabled={savingPart}>
             {savingPart ? 'Saving…' : 'Save Node to BOM'}
           </button>
         </form>
@@ -861,7 +907,7 @@ export default function App() {
                     {selectedNode.category}
                   </span>
                   <span className="tt-kv-k">Criticality</span>
-                  <span className="tt-kv-v">{selectedNode.criticality.toUpperCase()}</span>
+                  <span className="tt-kv-v">{String(selectedNode.criticality || 'high').toUpperCase()}</span>
                   <span className="tt-kv-k">Supplier</span>
                   <span className="tt-kv-v">{selectedNode.supplier}</span>
                   <span className="tt-kv-k">Batch / VIN</span>

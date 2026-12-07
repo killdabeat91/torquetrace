@@ -401,6 +401,8 @@ export async function addBomNode({ projectKey, partNumber, name, revision = 'Rev
   }
   const now = new Date().toISOString();
   const existingIdx = bom.nodes.findIndex((n) => n.id === id);
+  const cleanSupplier = String(supplier || '').trim() || 'Internal';
+  const cleanBatch = String(batchCode || '').trim() || `BATCH-${id}`;
   const node = {
     id,
     partNumber: id,
@@ -408,26 +410,36 @@ export async function addBomNode({ projectKey, partNumber, name, revision = 'Rev
     revision: String(revision || 'Rev-A').trim(),
     previousRevision: existingIdx >= 0 ? bom.nodes[existingIdx].revision : 'Rev-0',
     category,
-    status: 'nominal',
+    status: existingIdx >= 0 ? bom.nodes[existingIdx].status : 'nominal',
     criticality,
-    supplier,
-    batchCode,
-    subsystem: 'Custom Hardware',
-    subsystemOwnerHint: 'Subsystem Engineer',
+    supplier: cleanSupplier,
+    batchCode: cleanBatch,
+    subsystem: existingIdx >= 0 ? bom.nodes[existingIdx].subsystem : 'Custom Hardware',
+    subsystemOwnerHint: existingIdx >= 0 ? bom.nodes[existingIdx].subsystemOwnerHint : 'Subsystem Engineer',
     updatedAt: now,
   };
+  const nextNodes = [...bom.nodes];
   if (existingIdx >= 0) {
-    bom.nodes[existingIdx] = { ...bom.nodes[existingIdx], ...node };
+    nextNodes[existingIdx] = { ...nextNodes[existingIdx], ...node };
   } else {
-    bom.nodes.push(node);
+    nextNodes.push(node);
   }
 
-  if (parentNodeId && bom.nodes.some((n) => n.id === parentNodeId)) {
-    const exists = bom.edges.some((e) => e.from === id && e.to === parentNodeId);
+  const nextEdges = [...(bom.edges || [])];
+  if (parentNodeId && nextNodes.some((n) => n.id === parentNodeId)) {
+    const exists = nextEdges.some((e) => e.from === id && e.to === parentNodeId);
     if (!exists) {
-      bom.edges.push({ from: id, to: parentNodeId, relation: 'installed_in' });
+      nextEdges.push({ from: id, to: parentNodeId, relation: 'installed_in' });
     }
   }
+
+  const dagCheck = validateBomDag(nextNodes, nextEdges);
+  if (!dagCheck.valid) {
+    throw new Error(dagCheck.message);
+  }
+
+  bom.nodes = nextNodes;
+  bom.edges = nextEdges;
 
   await saveProjectBom(key, bom);
   return { ok: true, node, bom };
@@ -562,8 +574,50 @@ export async function importBomFromText({
 
   if (format === 'json') {
     const obj = JSON.parse(rawText);
-    parsedNodes = Array.isArray(obj.nodes) ? obj.nodes : Array.isArray(obj) ? obj : [];
-    parsedEdges = Array.isArray(obj.edges) ? obj.edges : [];
+    const rawNodes = Array.isArray(obj.nodes) ? obj.nodes : Array.isArray(obj) ? obj : [];
+    const validCategories = new Set(['component', 'firmware', 'subassembly', 'system', 'lot']);
+    const validCriticality = new Set(['critical', 'high', 'medium', 'low']);
+    const validStatuses = new Set(['nominal', 'under_eco', 'fault_active', 'containment_hold']);
+    const now = new Date().toISOString();
+
+    parsedNodes = rawNodes
+      .map((n) => {
+        const rawId = String(n?.id || n?.partNumber || '')
+          .trim()
+          .toUpperCase()
+          .replace(/\s+/g, '-');
+        const name = String(n?.name || '').trim();
+        if (!rawId || !name) return null;
+        const rev = String(n?.revision || 'Rev-A').trim();
+        const cat = String(n?.category || 'component').toLowerCase();
+        const crit = String(n?.criticality || 'high').toLowerCase();
+        const st = String(n?.status || 'nominal').toLowerCase();
+        return {
+          id: rawId,
+          partNumber: String(n?.partNumber || rawId).trim().toUpperCase().replace(/\s+/g, '-'),
+          name,
+          revision: rev,
+          previousRevision: String(n?.previousRevision || rev),
+          category: validCategories.has(cat) ? cat : 'component',
+          status: validStatuses.has(st) ? st : 'nominal',
+          criticality: validCriticality.has(crit) ? crit : 'high',
+          supplier: String(n?.supplier || 'External PLM Import').trim() || 'External PLM Import',
+          batchCode: String(n?.batchCode || `LOT-${rawId}`).trim() || `LOT-${rawId}`,
+          subsystem: String(n?.subsystem || 'PLM Imported'),
+          subsystemOwnerHint: String(n?.subsystemOwnerHint || 'Subsystem Lead'),
+          updatedAt: n?.updatedAt || now,
+        };
+      })
+      .filter(Boolean);
+
+    parsedEdges = (Array.isArray(obj.edges) ? obj.edges : [])
+      .map((e) => ({
+        from: String(e?.from || '').trim().toUpperCase().replace(/\s+/g, '-'),
+        to: String(e?.to || '').trim().toUpperCase().replace(/\s+/g, '-'),
+        relation: String(e?.relation || 'installed_in'),
+      }))
+      .filter((e) => e.from && e.to);
+
     if (obj.programName && mode === 'replace') {
       bom.programName = String(obj.programName);
     }

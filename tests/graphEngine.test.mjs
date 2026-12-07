@@ -121,7 +121,7 @@ test('computeContainmentScore blocks release when critical collisions and invali
     issueSummary: 'ECO: Swap Coolant Valve Seal PN-3109',
     programName: bom.programName,
     analysis: { containment, blastRadius, collisions, specAudits, ownership },
-    siteBaseUrl: 'https://one-atlas-skvh.atlassian.net',
+    siteBaseUrl: 'https://example.atlassian.net',
   });
   assert.ok(html.includes('D1 — Cross-Functional Sign-Off Team'));
   assert.ok(html.includes('LOT-07'));
@@ -160,4 +160,24 @@ test('parseBomCsv and exportBomCsv round-trip PLM hardware tables cleanly', () =
 
   const exported = exportBomCsv(parsed);
   assert.ok(exported.includes('PN-701,Turbine Pressure Valve,Rev-A,component,critical,SUB-90'));
+});
+
+test('full-program spec audit shows SOP-HV18 CURRENT before PN-5520 bump and INVALIDATED after', () => {
+  const bom = createSeededFixture();
+  const allNodeIds = bom.nodes.map((n) => n.id);
+  const before = auditSpecInvalidation(bom, allNodeIds, new Map());
+  const sopBefore = before.find((s) => s.id === 'SPEC-SOP-HV18');
+  assert.ok(sopBefore);
+  assert.equal(sopBefore.status, 'CURRENT');
+
+  const pn5520 = bom.nodes.find((n) => n.id === 'PN-5520');
+  pn5520.revision = incrementRevision(pn5520.revision);
+  pn5520.status = 'under_eco';
+
+  const after = auditSpecInvalidation(bom, allNodeIds, new Map());
+  const sopAfter = after.find((s) => s.id === 'SPEC-SOP-HV18');
+  assert.ok(sopAfter);
+  assert.equal(sopAfter.status, 'INVALIDATED');
+  assert.equal(sopAfter.revisionDrifts[0].certifiedRevision, 'Rev-B');
+  assert.equal(sopAfter.revisionDrifts[0].currentRevision, 'Rev-C');
 });

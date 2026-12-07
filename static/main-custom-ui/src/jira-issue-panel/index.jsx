@@ -2,7 +2,6 @@ import React from 'react';
 import ReactDOM from 'react-dom';
 import '@atlaskit/css-reset';
 import '../styles.css';
-import '../styles.css';
 import App from './App';
 
 ReactDOM.render(
